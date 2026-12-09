@@ -1,9 +1,26 @@
-name: Build oneclick APK
+name: Build oneclick + manager APKs and device ko
 
-# v2 branch: builds the Shizuku front-end APK. The exploit binary (timer) is
-# built fresh from timer/timer.c and injected into the APK assets; the device
-# LKM (kernelsu-fresh-device.ko) is committed in assets. The manager APK
-# (modified SukiSU) gets its own job once the fork source lands under manager/.
+# v2 branch CI outputs (one artifact set per run, three release assets per tag):
+#   1. oneclick-apk          — Shizuku front-end; timer binary built fresh from
+#                              timer/timer.c and injected into assets, device LKM
+#                              committed at oneclick/app/src/main/assets/.
+#   2. kernelsu-kpm-device-ko — device LKM baked from the committed raw module
+#                              (ksu/kernelsu-kpm-raw.ko) against the committed
+#                              PD2339FA kallsyms (ksu/kallsyms_new.txt) at the
+#                              default kernel text base. The per-boot TEXT
+#                              rebake happens on device (runtime slide).
+#   3. manager-apk           — SukiSU manager (vendored fork source under
+#                              sukisu/ at replay commit 1c075b5f: kernel deltas
+#                              init.c setenforce strip + symbol_resolver cb
+#                              return 1, kpm tool URL fix, property-overridable
+#                              manager version). ksud is built from source and
+#                              packaged into jniLibs.
+# Signing: the manager APK MUST be signed with the same debug keystore the ko
+# was baked for (KSU_EXPECTED_HASH). CI takes it from the
+# ANDROID_DEBUG_KEYSTORE_B64 repository secret and decodes it to
+# $HOME/.android/debug.keystore at build time; the keystore never enters the
+# repo. Without the secret the manager job fails closed — a randomly
+# generated debug keystore would produce an APK the installed ko rejects.
 
 on:
   push:
@@ -18,6 +35,11 @@ permissions:
 
 env:
   NDK_VERSION: 30.0.16248370
+  MANAGER_NDK_VERSION: 29.0.14206865
+  MANAGER_VERSION_CODE: '35005'
+  MANAGER_VERSION_NAME: '3.0.0'
+  KO_TEXT: '0xffffffc008000000'
+  EXPECTED_CERT_SHA256: '9e4c8b5595b8339c528e632600b08a8b26ff69bce6ab61fbdf28b2fff3dfbb60'
 
 jobs:
   oneclick:
@@ -77,19 +99,147 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  ko:
+    name: Bake device LKM (raw module + PD2339FA kallsyms)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bake device ko
+        shell: bash
+        run: |
+          set -euo pipefail
+          KO=ksu/kernelsu-kpm-raw.ko KALLSYMS=ksu/kallsyms_new.txt \
+            OUT=kernelsu-kpm-device.ko ./ksu/make_device_ko.sh "${KO_TEXT}" 2>&1 | tee ko_bake.log
+          grep -F '[coverage] ko undefined: 261  resolvable: 261  missing: 0' ko_bake.log
+          grep -F '[verify] SHN_ABS symbols: 298' ko_bake.log
+          test -s kernelsu-kpm-device.ko
+
+      - name: Upload device ko
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernelsu-kpm-device-ko
+          path: kernelsu-kpm-device.ko
+          if-no-files-found: error
+          retention-days: 30
+
+  manager:
+    name: Build manager APK (ksud + vendored SukiSU fork)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK / NDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install SDK packages and NDK
+        shell: bash
+        run: |
+          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "ndk;${MANAGER_NDK_VERSION}"
+          test -x "$ANDROID_HOME/ndk/${MANAGER_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+
+      - name: Set up rust
+        shell: bash
+        run: |
+          rustup update stable
+          rustup target add aarch64-linux-android
+
+      - name: Fail closed without the signing keystore secret
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_B64" || {
+            echo '::error::ANDROID_DEBUG_KEYSTORE_B64 secret is not set.'
+            echo 'The manager APK must be signed with the same debug keystore the ko'
+            echo 'was baked for (KSU_EXPECTED_HASH). Push the keystore base64 into the'
+            echo 'repository secret; it is decoded to $HOME/.android/debug.keystore at'
+            echo 'build time and never enters the repo.'
+            exit 1
+          }
+          base64 -d > "$HOME/.android/debug.keystore" <<<"$KEYSTORE_B64"
+          chmod 600 "$HOME/.android/debug.keystore"
+          keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android >/dev/null
+
+      - name: Build ksud (aarch64 only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/${MANAGER_NDK_VERSION}"
+          export LIBCLANG_PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib"
+          cd sukisu
+          # never pipe this source call: piping would drop CC_* in a subshell
+          source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+          cargo build --target aarch64-linux-android --release \
+            --manifest-path ./userspace/ksud/Cargo.toml
+          mkdir -p manager/app/src/main/jniLibs/arm64-v8a
+          cp target/aarch64-linux-android/release/ksud \
+            manager/app/src/main/jniLibs/arm64-v8a/libksud.so
+
+      - name: Build manager APK
+        working-directory: sukisu/manager
+        shell: bash
+        run: |
+          set -euo pipefail
+          env -u ANDROID_SDK_ROOT ./gradlew --no-daemon assembleDebug \
+            --console=plain \
+            -PmanagerVersionCode=${MANAGER_VERSION_CODE} \
+            -PmanagerVersionName=${MANAGER_VERSION_NAME}
+
+      - name: Verify APK contents and cert pairing
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find sukisu/manager/app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -l "$apk" | grep -F 'lib/arm64-v8a/libksud.so'
+          bt=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          cert=$("$ANDROID_HOME/build-tools/$bt/apksigner" verify --print-certs "$apk" \
+            | awk '/certificate SHA-256 digest:/ {print $NF}')
+          echo "APK cert: $cert"
+          test "$cert" = "${EXPECTED_CERT_SHA256}" || {
+            echo '::error::APK signing cert does not match the ko baked KSU_EXPECTED_HASH.'
+            echo 'The installed ko would reject this APK (is_manager: 0).'
+            exit 1
+          }
+          echo "APK: $apk"
+
+      - name: Upload manager APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: manager-apk
+          path: sukisu/manager/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
   release:
-    name: Publish APK to GitHub Release
+    name: Publish APKs and ko to GitHub Release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: oneclick
+    needs: [oneclick, ko, manager]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Download built APK
+      - name: Download built artifacts
         uses: actions/download-artifact@v4
         with:
-          name: oneclick-apk
-          path: apk
+          pattern: '{oneclick-apk,kernelsu-kpm-device-ko,manager-apk}'
+          path: out
 
       - name: Publish tag release
         env:
@@ -99,8 +249,8 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          assets=(apk/*.apk)
-          test "${#assets[@]}" -eq 1
+          assets=(out/oneclick-apk/*.apk out/manager-apk/*.apk out/kernelsu-kpm-device-ko/*.ko)
+          test "${#assets[@]}" -eq 3
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
