@@ -30,3 +30,5 @@ psl2*.txt
 ksu/kernelsu-*.ko
 !ksu/kernelsu-android14-6.1-local.ko
 ksu/kernelsu-device-ready.ko
+# oneclick: timer binary is built into APK assets from timer/timer.c (CI or local)
+oneclick/app/src/main/assets/timer_pd2339

@@ -1,0 +1,110 @@
+name: Build oneclick APK
+
+# v2 branch: builds the Shizuku front-end APK. The exploit binary (timer) is
+# built fresh from timer/timer.c and injected into the APK assets; the device
+# LKM (kernelsu-fresh-device.ko) is committed in assets. The manager APK
+# (modified SukiSU) gets its own job once the fork source lands under manager/.
+
+on:
+  push:
+    branches:
+      - v2
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  NDK_VERSION: 30.0.16248370
+
+jobs:
+  oneclick:
+    name: Build oneclick APK (timer + device ko assets)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android SDK / NDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install SDK packages and NDK
+        shell: bash
+        run: |
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0" "ndk;${NDK_VERSION}"
+          test -x "$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang"
+
+      - name: Build timer binary into APK assets
+        shell: bash
+        run: |
+          mkdir -p oneclick/app/src/main/assets
+          "$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android21-clang" \
+            -O2 -o oneclick/app/src/main/assets/timer_pd2339 timer/timer.c
+          test -s oneclick/app/src/main/assets/timer_pd2339
+          test -s oneclick/app/src/main/assets/kernelsu-fresh-device.ko
+
+      - name: Build APK
+        working-directory: oneclick
+        run: ./gradlew --no-daemon :app:assembleDebug
+
+      - name: Verify APK carries both assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find oneclick/app/build/outputs/apk/debug -name '*.apk' -print -quit)
+          test -n "$apk"
+          unzip -l "$apk" | grep -F 'assets/timer_pd2339'
+          unzip -l "$apk" | grep -F 'assets/kernelsu-fresh-device.ko'
+          echo "APK: $apk"
+
+      - name: Upload oneclick APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: oneclick-apk
+          path: oneclick/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Publish APK to GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: oneclick
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: oneclick-apk
+          path: apk
+
+      - name: Publish tag release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          assets=(apk/*.apk)
+          test "${#assets[@]}" -eq 1
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "${assets[@]}" \
+              --title "GhostLock $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
