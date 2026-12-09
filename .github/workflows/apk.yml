@@ -135,9 +135,8 @@ jobs:
   manager:
     name: Build manager APK (ksud + vendored SukiSU fork)
     runs-on: ubuntu-24.04
-    # reads ANDROID_DEBUG_KEYSTORE_B64 from the CompileAPK environment secret
-    # (a repository-level secret works identically)
-    environment: CompileAPK
+    # reads the repository secret ANDROID_DEBUG_KEYSTORE_B64 (debug keystore
+    # base64; decoded to $HOME/.android/debug.keystore at build time)
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
