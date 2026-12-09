@@ -108,8 +108,11 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Install pyelftools
-        run: pip install pyelftools==0.32
+      - name: Install pyelftools and llvm-strip
+        run: |
+          pip install pyelftools==0.32
+          sudo apt-get update -qq && sudo apt-get install -y -qq llvm
+          test -x "$(command -v llvm-strip)"
 
       - name: Bake device ko
         shell: bash
