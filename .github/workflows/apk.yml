@@ -108,6 +108,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Install pyelftools
+        run: pip install pyelftools==0.32
+
       - name: Bake device ko
         shell: bash
         run: |
@@ -149,7 +152,8 @@ jobs:
       - name: Install SDK packages and NDK
         shell: bash
         run: |
-          sdkmanager --install "platforms;android-37" "build-tools;37.0.0" "ndk;${MANAGER_NDK_VERSION}"
+          # Google split the API-37 platform naming: the package is android-37.0
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;${MANAGER_NDK_VERSION}"
           test -x "$ANDROID_HOME/ndk/${MANAGER_NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
 
       - name: Set up rust
