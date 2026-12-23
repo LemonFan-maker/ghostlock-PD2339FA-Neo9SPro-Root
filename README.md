@@ -1,147 +1,75 @@
-<p align="center">
-  <img src="assets/banner.svg" alt="GhostLock Banner" width="100%">
-</p>
+# GhostLock v3 — PD2339FA (Android 17 / 6.1.172)
 
-<p align="center">
-  <a href="https://kernel.org/"><img src="https://img.shields.io/badge/Kernel-6.1.145--android14--11-blue?style=flat-square&logo=linux" alt="Kernel"></a>
-  <a href="https://android.com/"><img src="https://img.shields.io/badge/Android-16%20(BP2A)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android"></a>
-  <a href="#目标设备"><img src="https://img.shields.io/badge/Target-vivo%20iQOO%20Neo9S%20Pro-orange?style=flat-square" alt="Target"></a>
-  <a href="https://github.com/tiann/KernelSU"><img src="https://img.shields.io/badge/Root-KernelSU%20(Rootless)-6366F1?style=flat-square" alt="KernelSU"></a>
-  <a href="#license"><img src="https://img.shields.io/badge/License-Apache2.0-emerald?style=flat-square" alt="License"></a>
-</p>
+面向 **vivo PD2339FA / V2339FA（iQOO Neo9S Pro）** Android 17 的临时 root 方案：
 
----
+- `xprobe/xprobe32.c`：CVE-2026-143466（Use-After-Rebirth）利用链。用 tracefs kmem 事件泄漏本 boot 的 KASLR slide 与 cred 地址，order-3 UDS dgram 回收 TCPv6 slab 页，fake-skb 任意写完成提权、绕过 `vr.ko` sys_exit killer 与 `hooks_defend`，随后将基础 KernelSU 模块绑定到当前 slide 并加载。
+- `oneclick/`：Shizuku 前端 APK。通过 Shizuku 以 shell 身份推送并运行 `xprobe32`，完成提权、KernelSU 加载与 root 验证；界面显示完整 console 日志。
+- `sukisu/`：最新 SukiSU-Nova 源码（上游 `4d2be920` + PD2339FA 修改 `40c32727`：移除 `kernel/core/init.c` 中的 late-load 自动 `setenforce(true)`），及其 manager/ksud 构建源。
+- `ksu/`：`kernelsu-6172-raw.ko`（来自上述 SukiSU 源码，已去除 debug 段）、`kallsyms_6172.txt`、`make_device_ko.py` 与 `bake_base_ko.sh`。
 
-> [!WARNING]
-> **免责声明**：本项目为面向安全研究用途的草稿代码，仅在作者本人的设备上完成测试验证，不保证在其他环境下的质量与稳定性。
->
-> **严禁在生产或日常主力设备上运行**；任何由此造成的设备变砖、数据丢失或硬件异常，作者概不负责。
+## 目标环境
 
-## 项目简介
-
-**GhostLock** 是面向 **Android 16**（vivo iQOO Neo9S Pro）的 Linux 内核提权利用链（基于 `futex` 栈 UAF，CVE-2026-43499）：
-
-- **A 轮**：在 `futex` PI 等待路径（`FUTEX_LOCK_PI`）留下可复用的内核栈空洞，并挂驻等待进程；
-- **探测与烘焙**：通过 `psl2` 工具泄漏当次启动的 KASLR `TEXT` 基址，并动态烘焙设备专属 KernelSU 模块；
-- **B 轮**：再次发射重踩该空洞，获得内核任意读写原语后改写 `cred` 结构体提权至 `uid=0`，并将 SELinux 改为 Permissive，完成 Rootless 提权落地。
-
-## 目标设备与参数
-
-| 配置项 | 详细规格 |
+| 项 | 值 |
 | :--- | :--- |
-| **适配机型** | vivo iQOO Neo9S Pro（`PD2339` / `PD2339M`） |
-| **系统固件** | `BP2A.250605.031.A3`（Android 16） |
-| **内核版本** | `6.1.145-android14-11`（AArch64，`VA_BITS=39`，4KB 页） |
-| **设备常量** | [`src/targets/target.h`](src/targets/target.h) |
+| 机型 | vivo PD2339FA / V2339FA（iQOO Neo9S Pro） |
+| 系统 | Android 17，`PD2339I_A_17.3.7.1.W10.V000L1` |
+| 内核 | `6.1.172-android14-11-maybe-dirty` |
+| 安全补丁 | `2026-11-01` |
+| 旧版本 | 6.1.145 / Android 16 的 A-B futex 路线保留在 `v2` 分支 |
 
-## 构建指南
+## GitHub Actions 构建
 
-### 环境依赖
+推送 `v3` 分支（或 `workflow_dispatch`）会触发 `.github/workflows/apk.yml`，产出两个 APK artifact：
 
-构建依赖 **Android NDK**。`Makefile` 会按以下优先级顺序自动探测工具链路径：
-1. 环境变量 `$ANDROID_NDK_HOME`
-2. 环境变量 `$ANDROID_NDK_ROOT`
-3. 用户缓存目录 `~/android-ndk-cache/android-ndk-*`
-4. SDK 目录 `~/Android/Sdk/ndk/*`
-5. 系统目录 `/opt/android-ndk`
+1. `oneclick-apk`：CI 用 NDK r30 从 `xprobe/xprobe32.c` 编译 `xprobe32`；用 `ksu/bake_base_ko.sh` 从 `ksu/kernelsu-6172-raw.ko` + `ksu/kallsyms_6172.txt` 生成基础 `kernelsu-base-6172.ko`（base runtime `_text = 0xffffffdbb6a00000`，slide `0x1baea00000`，md5 `a97a93642a8483556aade5cad6a8d6f9`），再打包进 APK。
+2. `manager-apk`：CI 编译 `libksud.so` 并构建 `sukisu/manager`（`managerVersionCode=35200`，`managerVersionName=v3.0.0`），对应 KernelSU manager UAPI 7。
 
-> [!TIP]
-> clang 资源目录采用 `lib/clang/*` 自动通配。若未探测到有效 NDK，将回退至宿主机 `clang` 并携带 `--target=aarch64-linux-android35` 交叉参数（需自备 sysroot）。可先执行 `make info` 查看实际命中的工具链。
+两个 APK 均使用仓库 secret `ANDROID_DEBUG_KEYSTORE_B64` 的调试签名；CI 会校验 APK 证书 SHA-256 必须等于 `9e4c8b5595b8339c528e632600b08a8b26ff69bce6ab61fbdf28b2fff3dfbb60`（与 ko 内烘焙的 `KSU_EXPECTED_HASH` 一致）。该 secret 缺失时 CI 直接失败，不在仓库保存签名材料。
 
-### 常用 Make 命令
+Tag 推送（`v*`）会把两个 APK 上传到对应 GitHub Release。
 
-```sh
-make            # clean → tools → payload，全流程自动化构建
-make tools      # 仅构建 tools/ 工具：hijtest / slot_restore / psl2
-make -C tools bandscan  # 按需构建内存带宽探测工具
-make payload    # 仅构建 preload.so 与 su_ksu，打包至 payloads/preload.so
-make info       # 打印当前选中的 NDK 工具链与 GL_VERSION 编译版本
-make clean      # 清理 build/、payloads/ 与 tools/ 下全部构建产物
-```
+## 设备使用
 
-- `make all` 采用递归 `$(MAKE)` 串行构建，杜绝多线程 `make -j` 带来的依赖竞态。
-- 单项工具支持子目录直接编译，例如：`make -C tools psl2`。
+前置：设备已安装并运行 Shizuku，已通过 adb 授权 shell。
 
-### 构建产物清单
+1. 安装 CI 产出的 `manager-apk`（若已安装旧的 `com.sukisu.nova`，用 `adb install -r` 覆盖；本版本 `versionCode=35200`）。
+2. 安装 CI 产出的 `oneclick-apk`（`com.pd2339.oneclick`）。
+3. 打开 **PD2339 OneClick**：
+   - 状态显示“Shizuku 已授权，可以开始一键提权”后点击 **一键提权 + 加载 KernelSU**（若未授权先点“请求 Shizuku 权限”并在弹窗允许）。
+   - App 会通过 Shizuku 推送 `xprobe32` 与 `kernelsu-base-6172.ko` 到 `/data/local/tmp`，执行 `./xprobe32 0 x6 300 24 128`，然后验证 `/system/bin/su -c id` 与 `/proc/modules` 中的 `kernelsu`。
+4. 成功标志：console 显示 `[app] SUCCESS: 提权成功且 KernelSU 已加载`；`su -c id` 为 `uid=0(root) ... context=u:r:ksu:s0`，`getenforce` 为 `Permissive`。
 
-| 产物路径 | 说明 |
-| :--- | :--- |
-| `payloads/preload.so` | 发射核心载荷（通过 `LD_PRELOAD` 注入，A 轮与 B 轮共用） |
-| `tools/psl2` | KASLR `TEXT` 地址探测工具 |
-| `tools/hijtest` | 函数指针劫持验证工具 |
-| `tools/slot_restore` | 栈槽位修复与测试工具 |
-| `tools/bandscan` | 内存带宽与对齐探测工具 |
-| `build/<TARGET>/bin/` | 编译中间件及 `preload.so`、`su_ksu` 源码原件 |
+> 注意：`xprobe32` 退出后会留下 holder 进程持有未命中 trigger 的 socket fd。**禁止 kill holder，也禁止在 holder 存活时直接关闭其 fd**；否则会触发 sock_diag 延迟销毁 UAF 导致 kernel panic。提权为 per-boot 临时 root，设备重启后需重新运行。
 
-版本号在构建时通过 `git describe` 自动编译进二进制内部（`BUILD_VERSION`）：
+## 本地构建（可选）
 
 ```sh
-# 查看构建注入的版本号
-make info | grep GL_VERSION
+# 1) 生成基础 ko（需要 python3 + pyelftools）
+./ksu/bake_base_ko.sh
+md5sum oneclick/app/src/main/assets/kernelsu-base-6172.ko
+# 期望 a97a93642a8483556aade5cad6a8d6f9
 
-# 从产物二进制中读回版本标识
-strings payloads/preload.so | grep -E '^[0-9a-f]{7,}(-dirty)?$'
+# 2) 编译 xprobe32（NDK r30）
+CLANG=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang
+"$CLANG" -static -O2 -g -std=gnu11 -ldl \
+  -o oneclick/app/src/main/assets/xprobe32 xprobe/xprobe32.c
+
+# 3) oneclick APK（需要 $HOME/.android/debug.keystore 与 ko 的 expected hash 匹配）
+cd oneclick && ./gradlew --no-daemon :app:assembleDebug
+
+# 4) manager APK
+cd sukisu
+export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
+export LIBCLANG_PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/lib"
+source .github/scripts/setup-rust-build.sh aarch64-linux-android 26
+cargo build --target aarch64-linux-android --release --manifest-path ./userspace/ksud/Cargo.toml
+mkdir -p manager/app/src/main/jniLibs/arm64-v8a
+cp target/aarch64-linux-android/release/ksud manager/app/src/main/jniLibs/arm64-v8a/libksud.so
+cd manager && ./gradlew --no-daemon assembleDebug \
+  -PmanagerVersionCode=35200 -PmanagerVersionName=v3.0.0
 ```
 
-> [!IMPORTANT]
-> 仓库随附提供的 [`tools/kallsyms.new`](tools/kallsyms.new)（约 4.9MB，提取自官方固件 `boot.img`）是动态烘焙内核模块不可或缺的符号表输入。
+## 备注
 
-## 运行与提权
-
-### 前置准备
-
-- 启用设备的 USB 调试，确保能够通过 `adb shell`（`uid=2000` shell 权限）建立连接。
-- A/B 两个发射轮次必须在**同一次系统开机周期**内完成。
-
-### 方式一：全自动发射（推荐）
-
-使用一键式自动化编排脚本 [`scripts/autofire.sh`](scripts/autofire.sh)，支持任意当前工作目录调用：
-
-```sh
-# 多设备并存时指定目标 Serial，单设备时可省略
-export ANDROID_SERIAL=<你的设备Serial>
-
-# 启动全自动两轮利用发射
-./scripts/autofire.sh 3
-```
-
-#### 可用环境变量配置
-
-| 环境变量 | 默认值 | 用途说明 |
-| :--- | :--- | :--- |
-| `ANDROID_SERIAL` | 自动选择唯一设备 | 指定操作的 adb 目标设备序号 |
-| `KALLSYMS` | `tools/kallsyms.new` | 自定义符号表文件路径 |
-| `PRELOAD` | `payloads/preload.so` | 自定义 payload 注入动态库路径 |
-| `PSL2` | `tools/psl2` | 自定义 psl2 测距工具路径 |
-| `ADB` | `adb` | 自定义 adb 二进制路径 |
-| `GL_LOG_INFO` | `0` (关闭) | 设为 `1` 时输出每个周期的重试细节 `pr_info` |
-
-### 方式二：分步手动发射
-
-```sh
-adb shell "cd /data/local/tmp && env SLIDE_WRITE_TARGET=selinux \
-  LD_PRELOAD=/data/local/tmp/preload.so /system/bin/app_process64 / dummy"
-
-TEXT=$(adb shell "/data/local/tmp/psl2")
-
-./ksu/make_device_ko.sh "$TEXT"
-adb push ksu/kernelsu-device-ready.ko /data/local/tmp/
-
-adb shell "cd /data/local/tmp && env SLIDE_WRITE_TARGET=fops \
-  SLIDE_CRED_WRITE=1 SLIDE_TEXT_ADDR=$TEXT \
-  LD_PRELOAD=/data/local/tmp/preload.so /system/bin/app_process64 / dummy"
-```
-
-## Panic?
-
-目前取得root权限之后没有遇到任何因为root权限导致的应用程序崩溃、
-银行软件无法运行、手机无法解锁、相机无法使用等问题。
-因为这本身是一种rootless的方案，并没有写入/system分区或者是/vendor
-分区，本身操作安全。
-
-如果出现了KernelPanic, 那大概是因为竞争或者是踩到了脏树导致的KernelPanic，
-一般忽略即可。本程序已经解决了多条root路线上的KernelPanic问题……
-剩下留存的解决方案还在研制中……
-
-## License
-[Apache-2.0 License](LICENSE)
+- 仅在文中目标固件/内核上验证；其他版本的内核符号、结构偏移和模块 vermagic 都需要重新核对。
+- 不修改 `/system`、`/vendor` 或任何分区；运行时只向 `/data/local/tmp` 写入测试二进制与 ko。

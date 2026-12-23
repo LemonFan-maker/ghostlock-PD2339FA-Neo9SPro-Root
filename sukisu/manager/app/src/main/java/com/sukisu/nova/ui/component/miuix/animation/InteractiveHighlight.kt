@@ -21,7 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import com.sukisu.nova.ui.component.miuix.modifier.inspectDragGestures
 import org.intellij.lang.annotations.Language
-import top.yukonga.miuix.kmp.blur.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 @SuppressLint("NewApi")
 class InteractiveHighlight(

@@ -1,8 +1,11 @@
+@file:Suppress("RETURN_VALUE_NOT_USED")
+
 package com.sukisu.nova.ui.util
 
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.os.Parcelable
 import android.os.SystemClock
@@ -29,6 +32,7 @@ import com.sukisu.nova.ksuApp
 import com.sukisu.nova.ui.screen.susfs.util.SuSFSConfig
 import okhttp3.OkHttpClient
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -146,12 +150,17 @@ fun install() {
     Log.w(TAG, "install result: $result, cost: ${SystemClock.elapsedRealtime() - start}ms")
 }
 
-fun listModules(): String {
+fun listModules(requireSuccess: Boolean = false): String {
     val shell = getRootShell()
 
-    val out = shell.newJob()
-        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec().out
-    return out.joinToString("\n").ifBlank { "[]" }
+    val result = shell.newJob()
+        .add("${getKsuDaemonPath()} module list").to(ArrayList(), null).exec()
+    if (requireSuccess) {
+        check(result.isSuccess) { "ksud module list failed with code ${result.code}" }
+    }
+    val output = result.out.joinToString("\n")
+    // Strict callers must parse the real output, including blank or malformed JSON.
+    return if (requireSuccess) output else output.ifBlank { "[]" }
 }
 
 fun getModuleCount(): Int {
@@ -714,15 +723,9 @@ fun hasMagisk(): Boolean {
     return result.isSuccess
 }
 
-fun isSepolicyValid(rules: String?): Boolean {
-    if (rules == null) {
-        return true
-    }
+suspend fun isSepolicyValid(rules: String): Boolean = withContext(Dispatchers.IO) {
     val shell = getRootShell()
-    val result =
-        shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").to(ArrayList(), null)
-            .exec()
-    return result.isSuccess
+    shell.newJob().add("${getKsuDaemonPath()} sepolicy check ${rules.shellQuote()}").exec().isSuccess
 }
 
 fun getSepolicy(pkg: String): String {
@@ -815,11 +818,19 @@ internal val KNOWN_BLOCKABLE_MODULES = listOf(
     "vr", "vklp", "oplus_secure_guard", "oplus_secure_guard_new", "mkp"
 )
 
-// Return the known anti-root modules currently loaded on this device (per
-// /proc/modules), so the install screen can pre-fill only the relevant ones.
-// Modules other modules use are left out: blocking one keeps its users from
-// loading as well, so ksuinit refuses to block it in first stage anyway.
+// The module worth pre-filling on this vendor's devices; nothing for others.
+private fun vendorDefaultBlockModule(): String? = when (Build.MANUFACTURER.lowercase()) {
+    "oneplus" -> "oplus_secure_guard_new"
+    "vivo" -> "vr"
+    else -> null
+}
+
+// Return the vendor's default anti-root module if it is currently loaded on
+// this device (per /proc/modules), so the install screen pre-fills only that
+// one. A module other modules use is left out: blocking it keeps its users
+// from loading as well, so ksuinit refuses to block it in first stage anyway.
 suspend fun getLoadedBlockableModules(): List<String> = withContext(Dispatchers.IO) {
+    val default = vendorDefaultBlockModule() ?: return@withContext emptyList()
     val shell = getRootShell()
     val out = shell.newJob().add("cat /proc/modules").to(ArrayList(), null).exec().out
     // <name> <size> <refcount> <used by, or "-"> <state> <address>
@@ -827,7 +838,7 @@ suspend fun getLoadedBlockableModules(): List<String> = withContext(Dispatchers.
         val fields = line.trim().split(Regex("\\s+"))
         fields.getOrNull(0)?.takeIf { fields.getOrNull(3) == "-" }
     }.toHashSet()
-    KNOWN_BLOCKABLE_MODULES.filter { it in unused }
+    listOf(default).filter { it in unused }
 }
 
 private fun installBootWithKpm(
@@ -1208,11 +1219,171 @@ fun controlKpmModule(name: String, args: String? = null): Int {
     return result.trim().toIntOrNull() ?: -1
 }
 
+data class KpmRunResult(
+    val code: Int,
+    val output: String,
+    val error: String,
+)
+
+fun getKpmCommands(name: String): String {
+    val shell = getRootShell()
+    val cmd = "${getKsuDaemonPath()} kpm commands ${SuSFSConfig.shellQuote(name)}"
+    return runCmd(shell, cmd).trim()
+}
+
+fun getKpmHelp(name: String): String {
+    val shell = getRootShell()
+    val cmd = "${getKsuDaemonPath()} kpm help ${SuSFSConfig.shellQuote(name)}"
+    return runCmd(shell, cmd).trim()
+}
+
+fun runKpmModule(name: String, args: String): KpmRunResult {
+    val shell = getRootShell()
+    val cmd = "${getKsuDaemonPath()} kpm run --json ${SuSFSConfig.shellQuote(name)} " +
+            SuSFSConfig.shellQuote(args)
+    val result = shell.newJob().add(cmd).to(ArrayList(), ArrayList()).exec()
+    val stdout = result.out.joinToString("\n").trim()
+    val jsonLine = stdout.lineSequence().lastOrNull { it.trimStart().startsWith("{") }
+    if (jsonLine != null) {
+        runCatching {
+            val obj = JSONObject(jsonLine)
+            return KpmRunResult(
+                code = obj.optInt("code", -1),
+                output = obj.optString("output", ""),
+                error = result.err.joinToString("\n"),
+            )
+        }
+    }
+    return KpmRunResult(
+        code = result.code,
+        output = stdout,
+        error = result.err.joinToString("\n"),
+    )
+}
+
+suspend fun readKpmKernelLog(moduleId: String): List<String> = withContext(Dispatchers.IO) {
+    runCatching {
+        val shell = getRootShell()
+        val output = runCmd(shell, "dmesg | tail -n 120")
+        output.lineSequence()
+            .filter { it.contains(moduleId, ignoreCase = true) || it.contains("kpm", ignoreCase = true) }
+            .toList()
+            .takeLast(40)
+    }.getOrDefault(emptyList())
+}
+
 fun getKpmVersion(): String {
     val shell = getRootShell()
     val cmd = "${getKsuDaemonPath()} kpm version"
     val result = ShellUtils.fastCmd(shell, cmd)
     return result.trim()
+}
+
+/** Which host is currently serving the KPM ABI. */
+enum class KpmHost {
+    /** kpimg is embedded in the boot kernel: the boot image has the KPM patch. */
+    BootImage,
+
+    /** A separately loaded kpm.ko serves KPM; the boot image has no KPM patch. */
+    Module,
+
+    /** No KPM host is reachable. */
+    None,
+
+    /** A host cannot report its identity, or the probe failed. */
+    Unknown,
+}
+
+suspend fun getKpmHost(): KpmHost = withContext(Dispatchers.IO) {
+    val result = getRootShell().newJob()
+        .add("${getKsuDaemonPath()} kpm host")
+        .to(ArrayList<String>(), null)
+        .exec()
+    if (!result.isSuccess) {
+        KpmHost.Unknown
+    } else {
+        when (result.out.lastOrNull { it.isNotBlank() }?.trim()) {
+            "boot" -> KpmHost.BootImage
+            "module" -> KpmHost.Module
+            "none" -> KpmHost.None
+            else -> KpmHost.Unknown
+        }
+    }
+}
+
+fun listKpmModulesJson(): String {
+    return runCmd(getRootShell(), "${getKsuDaemonPath()} kpm list --json").trim()
+}
+
+fun installKpmModule(
+    path: String,
+    id: String,
+    stage: String?,
+    args: String?,
+    load: Boolean,
+): Boolean {
+    val cmd = buildString {
+        append("${getKsuDaemonPath()} kpm install ${SuSFSConfig.shellQuote(path)}")
+        append(" --id ${SuSFSConfig.shellQuote(id)}")
+        if (!stage.isNullOrBlank()) append(" --stage ${SuSFSConfig.shellQuote(stage)}")
+        if (!args.isNullOrBlank()) append(" --args ${SuSFSConfig.shellQuote(args)}")
+        if (load) append(" --load")
+    }
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun uninstallKpmModule(id: String): Boolean {
+    val cmd = "${getKsuDaemonPath()} kpm uninstall ${SuSFSConfig.shellQuote(id)}"
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun setKpmModule(
+    id: String,
+    enabled: Boolean?,
+    stage: String?,
+    args: String?,
+    order: Int?,
+): Boolean {
+    val cmd = buildString {
+        append("${getKsuDaemonPath()} kpm set ${SuSFSConfig.shellQuote(id)}")
+        enabled?.let { append(" --enabled $it") }
+        if (!stage.isNullOrBlank()) append(" --stage ${SuSFSConfig.shellQuote(stage)}")
+        args?.let { append(" --args ${SuSFSConfig.shellQuote(it)}") }
+        order?.let { append(" --order $it") }
+    }
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun getKpmConfigJson(id: String): String {
+    val cmd = "${getKsuDaemonPath()} kpm config get ${SuSFSConfig.shellQuote(id)} --json"
+    return runCmd(getRootShell(), cmd).trim()
+}
+
+fun setKpmConfig(id: String, file: String, apply: Boolean): Boolean {
+    val cmd = buildString {
+        append("${getKsuDaemonPath()} kpm config set ${SuSFSConfig.shellQuote(id)}")
+        append(" --file ${SuSFSConfig.shellQuote(file)}")
+        if (apply) append(" --apply")
+    }
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun captureKpmConfig(id: String, apply: Boolean): Boolean {
+    val cmd = buildString {
+        append("${getKsuDaemonPath()} kpm config capture ${SuSFSConfig.shellQuote(id)}")
+        if (apply) append(" --apply")
+    }
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun clearKpmConfig(id: String): Boolean {
+    val cmd = "${getKsuDaemonPath()} kpm config clear ${SuSFSConfig.shellQuote(id)}"
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
+}
+
+fun reloadKpmModule(id: String): Boolean {
+    val cmd = "${getKsuDaemonPath()} kpm reload ${SuSFSConfig.shellQuote(id)}"
+    return ShellUtils.fastCmdResult(getRootShell(), cmd)
 }
 
 fun getSuSFSStatus(): String {
@@ -1463,6 +1634,7 @@ data class ZygoteAbiStatus(
 data class BuiltinZygiskStatus(
     val enabled: Boolean = false,
     val monitorRunning: Boolean = false,
+    val monitorDetached: Boolean = false,
     val daemonRunning: Boolean = false,
     /// Whether any ABI's zygote carries the loader. Without it the modules are not
     /// usable yet, even with the monitor and a daemon running.
@@ -1479,19 +1651,21 @@ data class BuiltinZygiskStatus(
 data class BuiltinZygiskConfig(
     val anonymousMemory: Boolean = false,
     val customLinker: Boolean = false,
-    // "bytehook" or "lsplt"
-    val pltEngine: String = "bytehook",
+    val detachInitAfterBoot: Boolean = false,
+    // "yukiplt" or "lsplt"
+    val pltEngine: String = "yukiplt",
 )
 
 fun getBuiltinZygiskConfig(): BuiltinZygiskConfig {
     return runCatching {
         val shell = getRootShell()
         val out = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} zygisk config get").trim()
-        val json = org.json.JSONObject(out)
+        val json = JSONObject(out)
         BuiltinZygiskConfig(
             anonymousMemory = json.optString("anonymous_memory") == "1",
             customLinker = json.optString("custom_linker") == "1",
-            pltEngine = json.optString("plt_engine", "bytehook").ifEmpty { "bytehook" },
+            detachInitAfterBoot = json.optString("detach_init_after_boot") == "1",
+            pltEngine = json.optString("plt_engine", "yukiplt").ifEmpty { "yukiplt" },
         )
     }.getOrDefault(BuiltinZygiskConfig())
 }
@@ -1508,7 +1682,7 @@ fun getBuiltinZygiskStatus(): BuiltinZygiskStatus {
     return runCatching {
         val shell = getRootShell()
         val out = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} zygisk status").trim()
-        val json = org.json.JSONObject(out)
+        val json = JSONObject(out)
         val daemons = json.optJSONArray("daemons")?.let { array ->
             (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.toZygiskProcess()
@@ -1527,6 +1701,7 @@ fun getBuiltinZygiskStatus(): BuiltinZygiskStatus {
         BuiltinZygiskStatus(
             enabled = json.optBoolean("enabled", false),
             monitorRunning = json.optBoolean("monitor_running", false),
+            monitorDetached = json.optBoolean("monitor_detached", false),
             daemonRunning = json.optBoolean("daemon_running", false),
             zygoteInjected = json.optBoolean("zygote_injected", false),
             fullyActive = json.optBoolean("fully_active", false),
@@ -1538,39 +1713,11 @@ fun getBuiltinZygiskStatus(): BuiltinZygiskStatus {
     }.getOrDefault(BuiltinZygiskStatus())
 }
 
-private fun org.json.JSONObject.toZygiskProcess(): ZygiskProcess =
+private fun JSONObject.toZygiskProcess(): ZygiskProcess =
     ZygiskProcess(
         name = optString("name", ""),
         pid = optInt("pid", 0),
     )
-
-data class ZygiskProcesses(
-    val monitors: List<ZygiskProcess> = emptyList(),
-    val daemons: List<ZygiskProcess> = emptyList(),
-)
-
-/// Monitor and daemon processes of `target`: `builtin` or an installed module's id.
-fun getZygiskProcesses(target: String): ZygiskProcesses {
-    return runCatching {
-        val shell = getRootShell()
-        val out = ShellUtils.fastCmd(
-            shell,
-            "${getKsuDaemonPath()} zygisk processes ${target.ksudShellArg()}"
-        ).trim()
-        val json = org.json.JSONObject(out)
-        ZygiskProcesses(
-            monitors = json.optJSONArray("monitors").toZygiskProcessList(),
-            daemons = json.optJSONArray("daemons").toZygiskProcessList(),
-        )
-    }.getOrDefault(ZygiskProcesses())
-}
-
-private fun org.json.JSONArray?.toZygiskProcessList(): List<ZygiskProcess> =
-    this?.let { array ->
-        (0 until array.length()).mapNotNull { index ->
-            array.optJSONObject(index)?.toZygiskProcess()
-        }
-    }.orEmpty()
 
 /// One Zygisk module the built-in is serving, with the processes it reaches.
 data class InjectedZygiskModule(
@@ -1603,14 +1750,14 @@ fun getInjectedZygiskModules(): List<InjectedZygiskModule> {
     return runCatching {
         val shell = getRootShell()
         val out = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} zygisk modules").trim()
-        val modules = org.json.JSONObject(out).optJSONArray("modules") ?: return emptyList()
+        val modules = JSONObject(out).optJSONArray("modules") ?: return emptyList()
         (0 until modules.length()).mapNotNull { index ->
             modules.optJSONObject(index)?.toInjectedZygiskModule()
         }
     }.getOrDefault(emptyList())
 }
 
-private fun org.json.JSONObject.toInjectedZygiskModule(): InjectedZygiskModule =
+private fun JSONObject.toInjectedZygiskModule(): InjectedZygiskModule =
     InjectedZygiskModule(
         id = optString("id", ""),
         name = optString("name", ""),
@@ -1633,7 +1780,7 @@ private fun org.json.JSONObject.toInjectedZygiskModule(): InjectedZygiskModule =
         }.orEmpty(),
     )
 
-private fun org.json.JSONArray?.toStringList(): List<String> =
+private fun JSONArray?.toStringList(): List<String> =
     this?.let { array ->
         (0 until array.length()).mapNotNull { index ->
             array.optString(index).ifEmpty { null }
@@ -1646,9 +1793,6 @@ fun setBuiltinZygiskEnabled(enabled: Boolean): Boolean {
     val out = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} zygisk $action").trim()
     return out == "true"
 }
-
-/// The id ksud uses for the embedded implementation in `zygisk switch`.
-const val BUILTIN_ZYGISK_TARGET = "builtin"
 
 /// Hand the running system to the built-in or to an installed provider module. The switch
 /// is userspace only, so it takes effect at once and returns whether ksud accepted it.
@@ -1681,7 +1825,7 @@ fun getZygiskImplementationInfo(): ZygiskImplementationInfo {
     return runCatching {
         val shell = getRootShell()
         val out = ShellUtils.fastCmd(shell, "${getKsuDaemonPath()} zygisk info").trim()
-        val json = org.json.JSONObject(out)
+        val json = JSONObject(out)
         ZygiskImplementationInfo(
             state = json.optString("state", "none"),
             id = json.optString("id", ""),

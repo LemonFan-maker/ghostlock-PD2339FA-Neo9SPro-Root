@@ -94,6 +94,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonGroupDefaults
@@ -104,12 +105,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
+import com.sukisu.nova.ui.component.material.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -121,6 +123,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -136,7 +141,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
-import com.materialkolor.PaletteStyle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
+import com.sukisu.nova.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.HomeCardStickerStage
@@ -159,10 +169,14 @@ import com.sukisu.nova.ui.component.material.expressiveTopAppBarColors
 import com.sukisu.nova.ui.screen.appicon.BuiltinAppIconPreview
 import com.sukisu.nova.ui.screen.settings.ThemePackageOptions
 import com.sukisu.nova.ui.screen.settings.ThemePackageOptionsSaver
+import com.sukisu.nova.ui.theme.ColorButtonPalette
 import com.sukisu.nova.ui.theme.ColorMode
 import com.sukisu.nova.ui.theme.backgroundAwareColor
+import com.sukisu.nova.ui.theme.computeColorButtonPalette
 import com.sukisu.nova.ui.theme.keyColorOptions
+import com.sukisu.nova.ui.theme.resolveDefaultSeedColor
 import com.sukisu.nova.ui.theme.rememberKernelSUColorScheme
+import com.sukisu.nova.ui.theme.toColorButtonPalette
 import com.sukisu.nova.ui.util.BuiltinAppIcons
 import com.sukisu.nova.ui.util.HomeCardSticker
 import com.sukisu.nova.ui.util.HomeCardStickerTransform
@@ -362,6 +376,32 @@ fun ColorPaletteScreenMaterial(
         val isDark = currentColorMode.isDark || currentColorMode.isSystem && isSystemInDarkTheme()
         val isAmoled = currentColorMode.isAmoled
 
+        // One scheme per swatch is far too costly to rebuild on every recomposition, so resolve
+        // the whole row off the main thread whenever an input actually changes.
+        val defaultSeed = remember(context, isDark) { resolveDefaultSeedColor(context, isDark) }
+        var swatches by remember { mutableStateOf<Map<Int, ColorButtonPalette>>(emptyMap()) }
+        LaunchedEffect(defaultSeed, isDark, isAmoled, colorStyle, colorSpec) {
+            swatches = withContext(Dispatchers.Default) {
+                coroutineScope {
+                    val seeds = ArrayList<Pair<Int, Color>>(keyColorOptions.size + 1).apply {
+                        add(0 to defaultSeed)
+                        keyColorOptions.forEach { add(it to Color(it)) }
+                    }
+                    seeds.map { (key, seed) ->
+                        async {
+                            key to computeColorButtonPalette(
+                                seedColor = seed,
+                                isDark = isDark,
+                                isAmoled = isAmoled,
+                                paletteStyle = colorStyle,
+                                colorSpec = colorSpec,
+                            )
+                        }
+                    }.awaitAll().toMap()
+                }
+            }
+        }
+
         // Remembered on the committed inputs so a drag elsewhere does not rebuild the
         // nested theme, but never frozen: every preview input is a key.
         val previewSpec: ThemePreviewSpec = remember(
@@ -552,28 +592,20 @@ fun ColorPaletteScreenMaterial(
                                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                item {
+                                item(key = 0) {
                                     ColorButtonMaterial(
-                                        color = Color.Unspecified,
+                                        palette = swatches[0],
                                         isSelected = currentKeyColor == 0,
-                                        isDark = isDark,
-                                        isAmoled = isAmoled,
-                                        paletteStyle = colorStyle,
-                                        colorSpec = colorSpec,
                                         onClick = {
                                             actions.onSetKeyColor(0)
                                         }
                                     )
                                 }
 
-                                items(keyColorOptions) { color ->
+                                items(keyColorOptions, key = { it }) { color ->
                                     ColorButtonMaterial(
-                                        color = Color(color),
+                                        palette = swatches[color],
                                         isSelected = currentKeyColor == color,
-                                        isDark = isDark,
-                                        isAmoled = isAmoled,
-                                        paletteStyle = colorStyle,
-                                        colorSpec = colorSpec,
                                         onClick = {
                                             actions.onSetKeyColor(color)
                                         }
@@ -649,6 +681,35 @@ fun ColorPaletteScreenMaterial(
                 }
                 val hasCustomBg = state.customBackgroundUri.isNotEmpty()
                 val usingSystemWallpaper = state.useSystemWallpaper
+                val hasDynamicBg = state.dynamicWallpaperPath.isNotEmpty()
+                val dynamicWallpaperFile = state.dynamicWallpaperPath
+                    .takeIf { it.isNotEmpty() }
+                    ?.let(::File)
+                val dynamicWallpaperKind = dynamicWallpaperFile
+                    ?.let { ImageStorage.dynamicWallpaperKind(it.absolutePath) }
+                val dynamicWallpaperSize = dynamicWallpaperFile
+                    ?.takeIf { it.isFile }
+                    ?.length() ?: 0L
+                val dynamicWallpaperSummary = if (
+                    dynamicWallpaperKind != null && dynamicWallpaperSize > 0L
+                ) {
+                    val format = if (
+                        dynamicWallpaperKind == ImageStorage.DynamicWallpaperKind.MP4
+                    ) {
+                        "MP4"
+                    } else {
+                        "WebP"
+                    }
+                    listOf(
+                        format,
+                        android.text.format.Formatter.formatShortFileSize(
+                            context,
+                            dynamicWallpaperSize,
+                        ),
+                    ).joinToString(" · ")
+                } else {
+                    stringResource(id = R.string.dynamic_wallpaper_settings_summary)
+                }
 
                 SegmentedColumn(modifier = Modifier.padding(horizontal = 16.dp)) {
                     item {
@@ -722,6 +783,30 @@ fun ColorPaletteScreenMaterial(
                             }
                         }
                     }
+                    item(visible = true) {
+                        SegmentedListItem(
+                            onClick = actions.onOpenDynamicWallpaper,
+                            headlineContent = {
+                                Text(stringResource(id = R.string.dynamic_wallpaper_title))
+                            },
+                            supportingContent = { Text(dynamicWallpaperSummary) },
+                            leadingContent = {
+                                IconTile(
+                                    Icons.Rounded.PlayCircle,
+                                    stringResource(id = R.string.dynamic_wallpaper_title),
+                                )
+                            },
+                            trailingContent = if (state.dynamicWallpaperPath.isNotEmpty()) {
+                                {
+                                    TextButton(
+                                        onClick = { actions.onClearDynamicWallpaper(context) },
+                                    ) {
+                                        Text(stringResource(id = R.string.settings_clear))
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
                     if (usingSystemWallpaper || hasCustomBg) {
                         item(visible = true) {
                             SegmentedSwitchItem(
@@ -765,7 +850,7 @@ fun ColorPaletteScreenMaterial(
                     }
                 }
 
-                if (usingSystemWallpaper || hasCustomBg) {
+                if (usingSystemWallpaper || hasCustomBg || hasDynamicBg) {
                     AnimatedVisibility(
                         visible = true,
                         enter = expandVertically() + fadeIn(),
@@ -1004,6 +1089,28 @@ fun ColorPaletteScreenMaterial(
 
             if (selectedCategory == ThemeSettingsCategory.HOME_CARD) {
             item {
+                val dynamicHomeCardFile = state.dynamicHomeCardPath
+                    .takeIf { it.isNotEmpty() }?.let(::File)
+                val dynamicHomeCardKind = dynamicHomeCardFile
+                    ?.let { ImageStorage.dynamicWallpaperKind(it.absolutePath) }
+                val dynamicHomeCardSize = dynamicHomeCardFile
+                    ?.takeIf { it.isFile }?.length() ?: 0L
+                val dynamicHomeCardSummary = if (
+                    dynamicHomeCardKind != null && dynamicHomeCardSize > 0L
+                ) {
+                    val format = if (
+                        dynamicHomeCardKind == ImageStorage.DynamicWallpaperKind.MP4
+                    ) "MP4" else "WebP"
+                    listOf(
+                        format,
+                        android.text.format.Formatter.formatShortFileSize(
+                            context,
+                            dynamicHomeCardSize,
+                        ),
+                    ).joinToString(" · ")
+                } else {
+                    stringResource(R.string.dynamic_home_card_summary)
+                }
                 SegmentedColumn(modifier = Modifier.padding(horizontal = 16.dp)) {
                     item {
                         SegmentedCategoryHeader(
@@ -1078,7 +1185,29 @@ fun ColorPaletteScreenMaterial(
                             },
                         )
                     }
-                    if (state.homeLayout == HomeLayout.CLASSIC && state.homeCardImagePath.isNotBlank()) {
+                    item(visible = true) {
+                        SegmentedListItem(
+                            onClick = actions.onOpenDynamicHomeCard,
+                            headlineContent = { Text(stringResource(R.string.dynamic_home_card_title)) },
+                            supportingContent = { Text(dynamicHomeCardSummary) },
+                            leadingContent = {
+                                IconTile(
+                                    Icons.Rounded.PlayCircle,
+                                    stringResource(R.string.dynamic_home_card_title),
+                                )
+                            },
+                            trailingContent = if (state.dynamicHomeCardPath.isNotBlank()) {
+                                {
+                                    TextButton(
+                                        onClick = { actions.onClearDynamicHomeCard(context) },
+                                    ) {
+                                        Text(stringResource(R.string.settings_clear))
+                                    }
+                                }
+                            } else null,
+                        )
+                    }
+                    if (state.homeLayout == HomeLayout.CLASSIC && (state.homeCardImagePath.isNotBlank() || state.dynamicHomeCardPath.isNotBlank())) {
                         item(visible = true) {
                             SegmentedSwitchItem(
                                 icon = Icons.Rounded.Star,
@@ -1248,12 +1377,14 @@ fun ColorPaletteScreenMaterial(
                         state.homeCardImageStyle == HomeCardImageStyle.BANNER &&
                             state.homeCardImagePath.isNotBlank() &&
                             (state.backgroundPath.isNotBlank() ||
+                                state.dynamicWallpaperPath.isNotEmpty() ||
                                 state.showHomeCardImageWithoutBackground)
                         )
                     val stickerBlockedByBackground =
                         state.homeCardImageStyle == HomeCardImageStyle.BANNER &&
                             state.homeCardImagePath.isNotBlank() &&
                             state.backgroundPath.isBlank() &&
+                            state.dynamicWallpaperPath.isEmpty() &&
                             !state.showHomeCardImageWithoutBackground
                     if (canUseStickers) {
                     item(visible = true) {
@@ -1536,6 +1667,7 @@ fun ColorPaletteScreenMaterial(
             }
             }
 
+
             if (selectedCategory == ThemeSettingsCategory.BOTTOM_BAR) {
             item {
                 val bottomBarIconPaths = uiState.bottomBarIcons
@@ -1611,7 +1743,8 @@ fun ColorPaletteScreenMaterial(
                             )
                         }
                     }
-                    // The liquid glass bar relies on RenderEffect blur, same gate as the Miuix toggle.
+                    // MD3e keeps the liquid glass switch (the Miuix bar goes by the runtime
+                    // shader alone, like upstream), so only this page exposes it.
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         item(visible = true) {
                             SegmentedSwitchItem(
@@ -1679,9 +1812,8 @@ fun ColorPaletteScreenMaterial(
                             items = listOf(
                                 stringResource(id = R.string.settings_pager_gesture_native),
                                 stringResource(id = R.string.settings_pager_gesture_cross_axis),
-                                stringResource(id = R.string.settings_pager_gesture_ios_like),
                             ),
-                            selectedIndex = uiState.pagerInterceptionMode.coerceIn(0, 2),
+                            selectedIndex = uiState.pagerInterceptionMode.coerceIn(0, 1),
                             onItemSelected = actions.onSetPagerInterceptionMode,
                         )
                     }
@@ -2026,6 +2158,10 @@ fun ColorPaletteScreenMaterial(
         hasImageEffects = state.imageEffectsPresent,
         immersiveHome = state.homeLayout == HomeLayout.IMMERSIVE,
         hasBottomBarIcons = uiState.bottomBarIcons.isNotEmpty(),
+        hasDynamicWallpaper = state.dynamicWallpaperPath.isNotBlank() ||
+            state.adaptiveDraftDynamicWallpaper,
+        hasDynamicHomeCard = state.dynamicHomeCardPath.isNotBlank() ||
+            state.adaptiveDraftDynamicHomeCard,
         onUpload = { options ->
             showExportDialog = false
             actions.onUploadTheme(context, options)
@@ -2106,14 +2242,13 @@ private fun MaterialCategoryGrid(
             modifier = Modifier.padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
         ) {
-            ThemeSettingsCategory.entries.chunked(4).forEach { row ->
+            ThemeSettingsCategory.entries.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
                 ) {
                     row.forEachIndexed { index, category ->
-                        ExpressiveToggleButton(
-                            checked = category == selected,
+                        ExpressiveToggleButton(                            checked = category == selected,
                             onCheckedChange = { checked ->
                                 if (checked) {
                                     haptic.performHapticFeedback(HapticFeedbackType.ContextClick)
@@ -2219,96 +2354,104 @@ private fun BackgroundSliderHeader(
 
 @Composable
 private fun ColorButtonMaterial(
-    color: Color,
+    palette: ColorButtonPalette?,
     isSelected: Boolean,
-    isDark: Boolean,
-    isAmoled: Boolean = false,
-    paletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
-    colorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2025,
     onClick: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val colorScheme = rememberKernelSUColorScheme(
-        seedColor = color,
-        isDark = isDark,
-        isAmoled = isAmoled,
-        paletteStyle = paletteStyle,
-        colorSpec = colorSpec,
-    )
+    val resolvedPalette = palette ?: if (isSelected) {
+        MaterialTheme.colorScheme.toColorButtonPalette()
+    } else {
+        null
+    }
+    val containerColor = resolvedPalette?.surfaceContainer ?: MaterialTheme.colorScheme.surfaceContainer
+    val contentAlphaState = animateFloatAsState(targetValue = if (resolvedPalette != null) 1f else 0f)
+    val selectedProgressState = animateFloatAsState(targetValue = if (isSelected) 1f else 0f)
+    val showCheck by remember { derivedStateOf { selectedProgressState.value > 0f } }
 
-    Surface(
-        onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
-            onClick()
-        },
-        shape = RoundedCornerShape(20.dp),
-        color = colorScheme.surfaceContainer,
-        modifier = Modifier.size(72.dp)
+    Box(
+        modifier = Modifier
+            .size(72.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(containerColor)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Canvas(modifier = Modifier.size(48.dp)) {
-                drawArc(
-                    color = colorScheme.primaryContainer,
-                    startAngle = 180f,
-                    sweepAngle = 180f,
-                    useCenter = true
-                )
-                drawArc(
-                    color = colorScheme.tertiaryContainer,
-                    startAngle = 0f,
-                    sweepAngle = 180f,
-                    useCenter = true
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val colors = resolvedPalette ?: return@Canvas
+            val alpha = contentAlphaState.value
+            if (alpha <= 0f) return@Canvas
+
+            val arcSize = 48.dp.toPx()
+            val arcOffset = Offset((size.width - arcSize) / 2f, (size.height - arcSize) / 2f)
+            val arcDim = Size(arcSize, arcSize)
+            drawArc(
+                color = colors.primaryContainer,
+                startAngle = 180f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = arcOffset,
+                size = arcDim,
+                alpha = alpha,
+            )
+            drawArc(
+                color = colors.tertiaryContainer,
+                startAngle = 0f,
+                sweepAngle = 180f,
+                useCenter = true,
+                topLeft = arcOffset,
+                size = arcDim,
+                alpha = alpha,
+            )
+
+            val progress = selectedProgressState.value.coerceIn(0f, 1f)
+            val outerScale = 1f + 0.1f * progress
+
+            val unselectedAlpha = (1f - progress) * alpha
+            if (unselectedAlpha > 0f) {
+                val unselectedScale = outerScale * (0.8f + 0.2f * (1f - progress))
+                drawCircle(
+                    color = colors.primary,
+                    radius = 10.dp.toPx() * unselectedScale,
+                    alpha = unselectedAlpha,
                 )
             }
 
-            val scale by animateFloatAsState(targetValue = if (isSelected) 1.1f else 1.0f)
-            Box(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                },
-                contentAlignment = Alignment.Center
-            ) {
-                AnimatedVisibility(
-                    visible = isSelected,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(56.dp)
-                            .border(2.dp, colorScheme.primary, CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .clip(CircleShape)
-                                .background(colorScheme.primary, CircleShape)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = colorScheme.onPrimary,
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(16.dp)
-                            )
-                        }
-                    }
-                }
-                AnimatedVisibility(
-                    visible = !isSelected,
-                    enter = fadeIn() + scaleIn(initialScale = 0.8f),
-                    exit = fadeOut() + scaleOut(targetScale = 0.8f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(colorScheme.primary, CircleShape)
-                    )
-                }
+            val selectedAlpha = progress * alpha
+            if (selectedAlpha > 0f) {
+                val selectedScale = outerScale * (0.8f + 0.2f * progress)
+                drawCircle(
+                    color = colors.primary,
+                    radius = 27.dp.toPx() * selectedScale,
+                    style = Stroke(width = 2.dp.toPx() * selectedScale),
+                    alpha = selectedAlpha,
+                )
+                drawCircle(
+                    color = colors.primary,
+                    radius = 12.dp.toPx() * selectedScale,
+                    alpha = selectedAlpha,
+                )
             }
+        }
+
+        if (resolvedPalette != null && showCheck) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = resolvedPalette.onPrimary,
+                modifier = Modifier
+                    .size(16.dp)
+                    .graphicsLayer {
+                        val progress = selectedProgressState.value.coerceIn(0f, 1f)
+                        val s = (1f + 0.1f * progress) * (0.8f + 0.2f * progress)
+                        scaleX = s
+                        scaleY = s
+                        alpha = progress * contentAlphaState.value
+                    }
+            )
         }
     }
 }

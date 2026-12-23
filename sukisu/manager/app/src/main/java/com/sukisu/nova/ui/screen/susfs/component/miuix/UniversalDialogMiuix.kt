@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -91,17 +92,24 @@ fun UniversalDialogMiuix(
                     modifier = contentModifier,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    fields.forEach { field ->
+                    fields.forEachIndexed { index, field ->
                         when (field) {
                             is DialogFieldMiuix.TextField -> {
-                                TextField(
-                                    value = field.value,
-                                    onValueChange = field.onValueChange,
-                                    label = stringResource(field.labelRes),
-                                    useLabelAsPlaceholder = true,
-                                    modifier = field.modifier,
-                                    enabled = field.enabled && !isLoading
-                                )
+                                // One state per field slot; the dialog builds the field list inline,
+                                // so a stable index keeps the caret while the value round-trips.
+                                key(index) {
+                                    val fieldState = rememberControlledTextFieldState(
+                                        field.value,
+                                        field.onValueChange,
+                                    )
+                                    TextField(
+                                        state = fieldState,
+                                        label = stringResource(field.labelRes),
+                                        useLabelAsPlaceholder = true,
+                                        modifier = field.modifier,
+                                        enabled = field.enabled && !isLoading
+                                    )
+                                }
                             }
                             is DialogFieldMiuix.Dropdown -> {
                                 OverlayDropdownPreference(

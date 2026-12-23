@@ -96,12 +96,14 @@ import androidx.compose.ui.unit.IntOffset
 import com.sukisu.nova.ui.viewmodel.getTemplateInfoById
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -431,7 +433,6 @@ private fun AppProfileInner(
                     exit = fadeOut() + shrinkVertically()
                 ) {
                     RootProfileConfig(
-                        fixedName = true,
                         enabled = rootMode == Mode.Custom,
                         profile = profile,
                         onProfileChange = onProfileChange
@@ -517,7 +518,7 @@ private fun TopBar(
             color = barColor,
             title = customText(CustomTextKey.PAGE_APP_PROFILE),
             navigationIcon = {
-                IconButton(
+                GlassIconButton(
                     onClick = onBack
                 ) {
                     val layoutDirection = LocalLayoutDirection.current
@@ -525,7 +526,7 @@ private fun TopBar(
                         modifier = Modifier.graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onBackground
                     )
@@ -539,7 +540,7 @@ private fun TopBar(
                         holdDownState = showTopPopup.value
                     ) {
                         Icon(
-                            imageVector = MiuixIcons.MoreCircle,
+                            imageVector = MiuixIcons.Symbol.MoreCircle.toImageVector(),
                             tint = colorScheme.onSurface,
                             contentDescription = stringResource(id = R.string.settings)
                         )

@@ -55,16 +55,18 @@ import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.util.BlurredBar
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import com.sukisu.nova.ui.component.miuix.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -195,7 +197,7 @@ private fun TopBar(
             color = barColor,
             title = title,
             navigationIcon = {
-                IconButton(
+                GlassIconButton(
                     onClick = onBack
                 ) {
                     val layoutDirection = LocalLayoutDirection.current
@@ -203,18 +205,18 @@ private fun TopBar(
                         modifier = Modifier.graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onBackground
                     )
                 }
             },
             actions = {
-                IconButton(
+                GlassIconButton(
                     onClick = onSave
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Download,
+                        imageVector = MiuixIcons.Symbol.Download.toImageVector(),
                         contentDescription = stringResource(id = R.string.save_log),
                         tint = colorScheme.onBackground
                     )

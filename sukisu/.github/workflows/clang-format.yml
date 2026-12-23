@@ -1,6 +1,10 @@
 name: ClangFormat check
 
+# Self-hosted runner variant: no marketplace actions, so nothing is fetched
+# from github.com. Checkout pulls from the public Forgejo endpoint because build
+# containers cannot reach the WSL EasyTier tunnel.
 on:
+  workflow_dispatch:
   push:
     branches:
       - 'main'
@@ -24,9 +28,15 @@ permissions:
 
 jobs:
   format:
-    runs-on: ubuntu-latest
+    runs-on: base
     steps:
-      - uses: actions/checkout@v6
+      - name: Checkout
+        env:
+          TOKEN: ${{ secrets.CHECKOUT_TOKEN || vars.CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: /ci/tools/bin/ci-checkout
+
+      - name: Check toolchain
+        run: clang-format --version
 
       - name: check
         working-directory: kernel

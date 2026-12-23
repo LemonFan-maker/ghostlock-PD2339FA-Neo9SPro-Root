@@ -3,9 +3,12 @@ package com.sukisu.nova.ui.screen.susfs.component.miuix
 import android.annotation.SuppressLint
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +27,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.screen.susfs.util.AppInfoCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -41,6 +45,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.window.WindowDialog
 
+@RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 fun AppIconMiuix(
     packageName: String,
@@ -65,6 +70,7 @@ fun AppIconMiuix(
     }
 }
 
+@RequiresApi(Build.VERSION_CODES.Q)
 @Composable
 fun AppPathGroupCardMiuix(
     packageName: String,
@@ -287,9 +293,9 @@ fun AddPathDialogMiuix(
                     modifier = Modifier.padding(horizontal = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val pathFieldState = rememberControlledTextFieldState(newPath) { newPath = it }
                     TextField(
-                        value = newPath,
-                        onValueChange = { newPath = it },
+                        state = pathFieldState,
                         label = stringResource(labelRes),
                         useLabelAsPlaceholder = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -430,14 +436,14 @@ fun AddKstatStaticallyDialogMiuix(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    val kstatPathFieldState = rememberControlledTextFieldState(newKstatPath) { newKstatPath = it }
                     TextField(
-                        value = newKstatPath,
-                        onValueChange = { newKstatPath = it },
+                        state = kstatPathFieldState,
                         label = stringResource(R.string.file_or_directory_path_label),
                         useLabelAsPlaceholder = true,
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isLoading,
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine
                     )
 
                     KstatSectionMiuix(stringResource(R.string.kstat_section_identity)) {
@@ -563,14 +569,14 @@ private fun KstatNumberFieldMiuix(
     enabled: Boolean,
     modifier: Modifier = Modifier
 ) {
+    val fieldState = rememberControlledTextFieldState(value, onValueChange)
     TextField(
-        value = value,
-        onValueChange = onValueChange,
+        state = fieldState,
         label = label,
         useLabelAsPlaceholder = true,
         modifier = modifier,
         enabled = enabled,
-        singleLine = true,
+        lineLimits = TextFieldLineLimits.SingleLine,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.NumberSigned
         )

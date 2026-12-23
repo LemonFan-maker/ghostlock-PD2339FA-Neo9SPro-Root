@@ -3,9 +3,7 @@ package com.sukisu.nova.ui.screen.modulerepo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -49,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -64,17 +63,23 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import com.sukisu.nova.ui.screen.modulerepo.rememberRepoIconLoader
 import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.util.CustomTextKey
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import com.sukisu.nova.ui.component.markdown.LazyDocumentColumn
+import com.sukisu.nova.ui.component.markdown.NativeDocumentContent
+import com.sukisu.nova.ui.component.markdown.rememberNativeDocument
 import com.sukisu.nova.R
 import com.sukisu.nova.data.model.RepoModule
 import com.sukisu.nova.data.model.RepoRelease
@@ -83,7 +88,6 @@ import com.sukisu.nova.ui.component.ScrollToTopOnChange
 import com.sukisu.nova.ui.component.SearchStatus
 import com.sukisu.nova.ui.component.dialog.ConfirmDialogHandle
 import com.sukisu.nova.ui.component.dialog.rememberConfirmDialog
-import com.sukisu.nova.ui.component.markdown.GithubMarkdown
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.component.miuix.SearchBarFake
@@ -98,9 +102,14 @@ import com.sukisu.nova.ui.theme.LocalModuleDescriptionMaxLines
 import com.sukisu.nova.ui.theme.backgroundAwareColor
 import com.sukisu.nova.ui.theme.isInDarkTheme
 import com.sukisu.nova.ui.util.BlurredBar
+import com.sukisu.nova.ui.util.horizontalOnly
 import com.sukisu.nova.ui.util.isDownloadAvailable
+import com.sukisu.nova.ui.util.verticalOnly
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import com.sukisu.nova.ui.util.rememberContentReady
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -118,18 +127,18 @@ import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.FileDownloads
-import top.yukonga.miuix.kmp.icon.extended.HorizontalSplit
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.icon.extended.TopDownloads
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
+import top.yukonga.miuix.kmp.icon.symbol.HorizontalSplit
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
@@ -157,6 +166,7 @@ fun ModuleRepoScreenMiuix(
     }
 
     val enableBlur = LocalEnableBlur.current
+    val iconLoader = rememberRepoIconLoader()
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
     val hasCustomBackground = LocalBackgroundImagePath.current.isNotEmpty()
@@ -165,91 +175,95 @@ fun ModuleRepoScreenMiuix(
     AppScaffold(
         topBar = {
             BlurredBar(backdrop) {
-                searchStatus.TopAppBarAnim(backgroundColor = barColor) {
-                    TopAppBar(
-                        color = barColor,
-                        title = customText(CustomTextKey.PAGE_MODULE_REPO),
-                        actions = {
-                            val showSortPopup = remember { mutableStateOf(false) }
-                            OverlayListPopup(
-                                show = showSortPopup.value,
-                                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                alignment = PopupPositionProvider.Align.TopEnd,
-                                onDismissRequest = { showSortPopup.value = false },
-                                content = {
-                                    ListPopupColumn {
-                                        val sortOptions = listOf(
-                                            RepoSort.UPDATED to R.string.module_repos_sort_updated,
-                                            RepoSort.NAME to R.string.module_repos_sort_name,
-                                            RepoSort.STARS to R.string.module_repos_sort_stars,
+                TopAppBar(
+                    // The glass bar runs the library's search transition itself (shrink, blur,
+                    // fade) instead of the slot fading out underneath it.
+                    contentModifier = Modifier.glassSearchBarTransition(
+                        expanded = searchStatus.shouldExpand(),
+                        blurEnabled = enableBlur,
+                    ) { 1f },
+                    color = barColor,
+                    title = customText(CustomTextKey.PAGE_MODULE_REPO),
+                    actions = {
+                        val showSortPopup = remember { mutableStateOf(false) }
+                        OverlayListPopup(
+                            show = showSortPopup.value,
+                            popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
+                            alignment = PopupPositionProvider.Align.TopEnd,
+                            onDismissRequest = { showSortPopup.value = false },
+                            content = {
+                                ListPopupColumn {
+                                    val sortOptions = listOf(
+                                        RepoSort.UPDATED to R.string.module_repos_sort_updated,
+                                        RepoSort.NAME to R.string.module_repos_sort_name,
+                                        RepoSort.STARS to R.string.module_repos_sort_stars,
+                                    )
+                                    sortOptions.forEachIndexed { index, (order, resId) ->
+                                        DropdownImpl(
+                                            text = stringResource(resId),
+                                            optionSize = sortOptions.size,
+                                            isSelected = state.sortOrder == order,
+                                            onSelectedIndexChange = {
+                                                actions.onSetSortOrder(order)
+                                                showSortPopup.value = false
+                                            },
+                                            index = index,
                                         )
-                                        sortOptions.forEachIndexed { index, (order, resId) ->
-                                            DropdownImpl(
-                                                text = stringResource(resId),
-                                                optionSize = sortOptions.size,
-                                                isSelected = state.sortOrder == order,
-                                                onSelectedIndexChange = {
-                                                    actions.onSetSortOrder(order)
-                                                    showSortPopup.value = false
-                                                },
-                                                index = index,
-                                            )
-                                        }
                                     }
-                                })
-                            IconButton(
-                                onClick = { showSortPopup.value = true },
-                                holdDownState = showSortPopup.value
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Sort,
-                                    tint = colorScheme.onSurface,
-                                    contentDescription = stringResource(R.string.menu_sort),
-                                )
-                            }
-                        },
-                        navigationIcon = {
-                            IconButton(
-                                onClick = actions.onBack
-                            ) {
-                                val layoutDirection = LocalLayoutDirection.current
-                                Icon(
-                                    modifier = Modifier.graphicsLayer {
-                                        if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                    },
-                                    imageVector = MiuixIcons.Back,
-                                    contentDescription = null,
-                                    tint = colorScheme.onSurface
-                                )
-                            }
-                        },
-                        scrollBehavior = scrollBehavior, bottomContent = {
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
-                                    .onGloballyPositioned { coordinates ->
-                                        with(density) {
-                                            val newOffsetY = coordinates.positionInWindow().y.toDp()
-                                            if (searchStatus.offsetY != newOffsetY) {
-                                                actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
-                                            }
-                                        }
-                                    }
-                                    .then(
-                                        if (searchStatus.isCollapsed()) {
-                                            Modifier.pointerInput(Unit) {
-                                                detectTapGestures {
-                                                    actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
-                                                }
-                                            }
-                                        } else Modifier,
-                                    ),
-                            ) {
-                                SearchBarFake(searchStatus.label, dynamicTopPadding)
-                            }
+                                }
+                            })
+                        IconButton(
+                            onClick = { showSortPopup.value = true },
+                            holdDownState = showSortPopup.value
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                tint = colorScheme.onSurface,
+                                contentDescription = stringResource(R.string.menu_sort),
+                            )
                         }
-                    )
-                }
+                    },
+                    navigationIcon = {
+                        GlassIconButton(
+                            onClick = actions.onBack
+                        ) {
+                            val layoutDirection = LocalLayoutDirection.current
+                            Icon(
+                                modifier = Modifier.graphicsLayer {
+                                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                                },
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
+                                contentDescription = null,
+                                tint = colorScheme.onSurface
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior, bottomContent = {
+                        Box(
+                            modifier = Modifier
+                                .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
+                                .onGloballyPositioned { coordinates ->
+                                    with(density) {
+                                        val newOffsetY = coordinates.positionInWindow().y.toDp()
+                                        if (searchStatus.offsetY != newOffsetY) {
+                                            actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
+                                        }
+                                    }
+                                }
+                                .then(
+                                    if (searchStatus.isCollapsed()) {
+                                        Modifier.pointerInput(Unit) {
+                                            detectTapGestures {
+                                                actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
+                                            }
+                                        }
+                                    } else Modifier,
+                                ),
+                        ) {
+                            SearchBarFake(searchStatus.label, dynamicTopPadding)
+                        }
+                    }
+                )
             }
         },
         popupHost = {
@@ -282,7 +296,7 @@ fun ModuleRepoScreenMiuix(
                             Column {
                                 if (module.moduleName.isNotEmpty()) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        RepoModuleIcon(module.iconUrl, Modifier.padding(end = 8.dp))
+                                        RepoModuleIcon(iconLoader, module.iconUrl, Modifier.padding(end = 8.dp))
                                         Row(
                                             modifier = Modifier.weight(1f),
                                             verticalAlignment = Alignment.CenterVertically,
@@ -331,7 +345,7 @@ fun ModuleRepoScreenMiuix(
             }
         },
     ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
+        val verticalPadding = innerPadding.verticalOnly()
         val isLoading = state.modules.isEmpty()
         val hadDataOnEntry = remember { state.modules.isNotEmpty() }
         val contentReady = hadDataOnEntry || rememberContentReady()
@@ -356,6 +370,7 @@ fun ModuleRepoScreenMiuix(
                 stringResource(R.string.refresh_complete),
             )
             PullToRefresh(
+                modifier = Modifier.padding(innerPadding.horizontalOnly()),
                 isRefreshing = state.isRefreshing,
                 pullToRefreshState = pullToRefreshState,
                 onRefresh = {
@@ -364,9 +379,7 @@ fun ModuleRepoScreenMiuix(
                 },
                 refreshTexts = refreshTexts,
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    start = innerPadding.calculateStartPadding(layoutDirection),
-                    end = innerPadding.calculateEndPadding(layoutDirection)
+                    top = verticalPadding.calculateTopPadding() + 6.dp
                 ),
             ) {
                 if (!contentReady || isLoading) {
@@ -374,9 +387,7 @@ fun ModuleRepoScreenMiuix(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                top = innerPadding.calculateTopPadding(),
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection),
+                                top = verticalPadding.calculateTopPadding(),
                             ),
                         contentAlignment = Alignment.Center
                     ) {
@@ -410,9 +421,7 @@ fun ModuleRepoScreenMiuix(
                                 .overScrollVertical()
                                 .nestedScroll(scrollBehavior.nestedScrollConnection),
                             contentPadding = PaddingValues(
-                                top = innerPadding.calculateTopPadding() + 6.dp,
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection)
+                                top = verticalPadding.calculateTopPadding() + 6.dp
                             ),
                             overscrollEffect = null,
                         ) {
@@ -442,7 +451,7 @@ fun ModuleRepoScreenMiuix(
                                     Column {
                                         if (module.moduleName.isNotEmpty()) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                                RepoModuleIcon(module.iconUrl, Modifier.padding(end = 8.dp))
+                                                RepoModuleIcon(iconLoader, module.iconUrl, Modifier.padding(end = 8.dp))
                                                 Text(
                                                     text = module.moduleName,
                                                     fontSize = 17.sp,
@@ -555,7 +564,7 @@ private fun RepoStarsMiuix(stars: Int?, modifier: Modifier = Modifier) {
     if (stars == null || stars <= 0) return
     Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier) {
         Icon(
-            imageVector = MiuixIcons.TopDownloads,
+            imageVector = MiuixIcons.Symbol.TopDownloads.toImageVector(),
             contentDescription = stringResource(R.string.module_repos_sort_stars),
             tint = colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(16.dp)
@@ -690,10 +699,13 @@ private fun ReadmePage(
     innerPadding: PaddingValues, scrollBehavior: ScrollBehavior, backdrop: LayerBackdrop?
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    val isReady = rememberContentReady()
     val detail = state.detail
+    val listState = rememberLazyListState()
     Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
-        LazyColumn(
+        LazyDocumentColumn(
+            content = if (state.notInIndex) null else detail?.readmeHtml,
+            baseUrl = detail?.readmeBaseUrl,
+            state = listState,
             modifier = Modifier
                 .fillMaxHeight()
                 .scrollEndHaptic()
@@ -705,80 +717,28 @@ private fun ReadmePage(
                 end = innerPadding.calculateEndPadding(layoutDirection),
                 bottom = innerPadding.calculateBottomPadding(),
             ),
-            overscrollEffect = null,
+            notice = if (detail?.fromCache == true) {
+                { CachedDetailNoticeMiuix(Modifier.padding(horizontal = 24.dp).padding(top = 6.dp)) }
+            } else null,
         ) {
-            if (detail?.fromCache == true) {
-                item(key = "__notice_cached", contentType = "notice") {
-                    CachedDetailNoticeMiuix(
-                        Modifier
-                            .padding(horizontal = 24.dp)
-                            .padding(top = 6.dp)
-                    )
-                }
-            }
-            item {
-                if (!detailStatusMiuix(state, onRetry) || detail == null) return@item
-                val readmeHtml = detail.readmeHtml
-                if (readmeHtml != null) {
-                    var loaded by remember(readmeHtml) { mutableStateOf(false) }
-                    val alpha by animateFloatAsState(
-                        targetValue = if (loaded) 1f else 0f,
-                        animationSpec = tween(durationMillis = 300),
-                        label = "MiuixReadmeAlpha",
-                    )
-                    val placeholderAlpha by animateFloatAsState(
-                        targetValue = if (loaded) 0f else 1f,
-                        animationSpec = tween(durationMillis = 150),
-                        label = "MiuixReadmePlaceholderAlpha",
-                    )
-                    Box {
-                        if (isReady) {
-                            Box(modifier = Modifier.graphicsLayer { this.alpha = alpha }) {
-                                GithubMarkdown(
-                                    content = readmeHtml,
-                                    onLoadingChange = { loaded = !it },
-                                    restrictedBaseUrl = detail.readmeBaseUrl,
-                                )
-                            }
-                        }
-                        if (placeholderAlpha > 0f) {
-                            Box(
-                                modifier = Modifier
-                                    .fillParentMaxSize()
-                                    .graphicsLayer { this.alpha = placeholderAlpha },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                InfiniteProgressIndicator()
-                            }
-                        }
-                    }
-                    return@item
-                }
-                Box(
-                    modifier = Modifier.fillParentMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (detail.readmeFailed) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = stringResource(R.string.module_repo_readme_failed),
-                                color = colorScheme.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            TextButton(
-                                text = stringResource(R.string.network_retry),
-                                onClick = onRetry,
-                            )
-                        }
-                    } else {
+            if (!detailStatusMiuix(state, onRetry) || detail == null) return@LazyDocumentColumn
+            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                when {
+                    detail.readmeHtml != null -> InfiniteProgressIndicator()
+                    detail.readmeFailed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = stringResource(R.string.module_repo_no_readme),
+                            text = stringResource(R.string.module_repo_readme_failed),
                             color = colorScheme.onSurfaceVariantSummary,
                         )
+                        Spacer(Modifier.height(12.dp))
+                        TextButton(text = stringResource(R.string.network_retry), onClick = onRetry)
                     }
+                    else -> Text(
+                        text = stringResource(R.string.module_repo_no_readme),
+                        color = colorScheme.onSurfaceVariantSummary,
+                    )
                 }
             }
-            item { Spacer(Modifier.height(12.dp)) }
         }
     }
 }
@@ -789,6 +749,7 @@ fun ReleasesPage(
     onRetry: () -> Unit,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
+    loadChangelogs: Boolean,
     backdrop: LayerBackdrop?,
     actionIconTint: Color,
     secondaryContainer: Color,
@@ -869,53 +830,18 @@ fun ReleasesPage(
                                     .align(Alignment.Top)
                             )
                         }
-                        val changelog = rel.changelogHtml
+                        val changelog = rememberNativeDocument(rel.changelogHtml.takeIf { loadChangelogs })
                         if (changelog != null) {
-                            Column {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
-                                    thickness = 0.5.dp,
-                                    color = colorScheme.outline.copy(alpha = 0.5f)
-                                )
-                                val descReady = rememberContentReady()
-                                var descLoaded by remember(changelog) { mutableStateOf(false) }
-                                val descAlpha by animateFloatAsState(
-                                    targetValue = if (descLoaded) 1f else 0f,
-                                    animationSpec = tween(durationMillis = 300),
-                                    label = "MiuixReleaseDescAlpha",
-                                )
-                                val descPlaceholderAlpha by animateFloatAsState(
-                                    targetValue = if (descLoaded) 0f else 1f,
-                                    animationSpec = tween(durationMillis = 150),
-                                    label = "MiuixDescPlaceholderAlpha",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .animateContentSize(animationSpec = tween(durationMillis = 300)),
-                                ) {
-                                    if (descReady) {
-                                        Box(modifier = Modifier.graphicsLayer { this.alpha = descAlpha }) {
-                                            GithubMarkdown(
-                                                content = changelog,
-                                                onLoadingChange = { descLoaded = !it },
-                                                restrictedBaseUrl = detail.readmeBaseUrl,
-                                            )
-                                        }
-                                    }
-                                    if (descPlaceholderAlpha > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(72.dp)
-                                                .graphicsLayer { this.alpha = descPlaceholderAlpha },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            InfiniteProgressIndicator()
-                                        }
-                                    }
-                                }
-                            }
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+                                thickness = 0.5.dp,
+                                color = colorScheme.outline.copy(alpha = 0.5f)
+                            )
+                            NativeDocumentContent(
+                                document = changelog,
+                                baseUrl = detail.readmeBaseUrl,
+                                modifier = Modifier.padding(16.dp),
+                            )
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
@@ -935,12 +861,23 @@ fun ReleasesPage(
                             context = context,
                             setPendingDownload = setPendingDownload,
                         )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                            thickness = 0.5.dp,
+                            color = colorScheme.outline.copy(alpha = 0.5f),
+                        )
                         InfoRowMiuix(
                             stringResource(R.string.module_repo_release_page), rel.tagCommit.take(12), rel.releaseUrl,
                             actionIconTint, secondaryContainer, uriHandler,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                                .padding(bottom = if (rel.attestationUrl == null) 16.dp else 0.dp),
                         )
                         rel.attestationUrl?.let { url ->
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                thickness = 0.5.dp,
+                                color = colorScheme.outline.copy(alpha = 0.5f),
+                            )
                             InfoRowMiuix(
                                 stringResource(R.string.module_repo_attestation), null, url,
                                 actionIconTint, secondaryContainer, uriHandler,
@@ -1045,7 +982,7 @@ private fun ReleaseZipRowMiuix(
                 ) {
                     Icon(
                         modifier = Modifier.size(20.dp),
-                        imageVector = if (downloadedUri != null && isScript) MiuixIcons.Play else MiuixIcons.FileDownloads,
+                        imageVector = if (downloadedUri != null && isScript) MiuixIcons.Symbol.Play.toImageVector() else MiuixIcons.Symbol.FileDownloads.toImageVector(),
                         tint = actionIconTint,
                         contentDescription = label
                     )
@@ -1097,7 +1034,7 @@ private fun InfoRowMiuix(
             ) {
                 Icon(
                     modifier = Modifier.size(20.dp),
-                    imageVector = MiuixIcons.Link,
+                    imageVector = MiuixIcons.Symbol.Link.toImageVector(),
                     tint = actionIconTint,
                     contentDescription = null
                 )
@@ -1107,7 +1044,7 @@ private fun InfoRowMiuix(
 }
 
 @Composable
-private fun InfoCardMiuix(title: String, rows: List<@Composable () -> Unit>) {
+private fun InfoCardMiuix(title: String, verticalPadding: Dp = 16.dp, rows: List<@Composable () -> Unit>) {
     if (rows.isEmpty()) return
     SmallTitle(text = title, modifier = Modifier.padding(top = 6.dp))
     AppCard(
@@ -1115,7 +1052,7 @@ private fun InfoCardMiuix(title: String, rows: List<@Composable () -> Unit>) {
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = 6.dp),
-        insideMargin = PaddingValues(16.dp)
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = verticalPadding)
     ) {
         Column {
             rows.forEachIndexed { index, row ->
@@ -1196,6 +1133,7 @@ fun InfoPage(
                 item {
                     InfoCardMiuix(
                         title = stringResource(R.string.module_author),
+                        verticalPadding = 8.dp,
                         rows = authors.map { author ->
                             { InfoRowMiuix(author.name, null, author.link, actionIconTint, secondaryContainer, uriHandler) }
                         }
@@ -1321,6 +1259,11 @@ fun ModuleRepoDetailScreenMiuix(
     val dynamicTopPadding = remember(scrollBehavior) {
         { 12.dp * (1f - scrollBehavior.state.collapsedFraction) }
     }
+    var loadChangelogs by remember(pagerState) { mutableStateOf(pagerState.settledPage == 1) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.targetPage }.first { it == 1 }
+        loadChangelogs = true
+    }
     val coroutineScope = rememberCoroutineScope()
 
     AppScaffold(
@@ -1331,23 +1274,23 @@ fun ModuleRepoDetailScreenMiuix(
                     title = state.detail?.module?.moduleName ?: module.moduleName,
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(
+                        GlassIconButton(
                             onClick = actions.onBack
                         ) {
                             val layoutDirection = LocalLayoutDirection.current
                             Icon(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                                }, imageVector = MiuixIcons.Back, contentDescription = null, tint = colorScheme.onSurface
+                                }, imageVector = MiuixIcons.Symbol.Back.toImageVector(), contentDescription = null, tint = colorScheme.onSurface
                             )
                         }
                     }, actions = {
                         if (state.webUrl.isNotEmpty()) {
-                            IconButton(
+                            GlassIconButton(
                                 onClick = actions.onOpenWebUrl
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.HorizontalSplit, contentDescription = null, tint = colorScheme.onBackground
+                                    imageVector = MiuixIcons.Symbol.HorizontalSplit.toImageVector(), contentDescription = null, tint = colorScheme.onBackground
                                 )
                             }
                         }
@@ -1408,6 +1351,7 @@ fun ModuleRepoDetailScreenMiuix(
                     onRetry = actions.onRetry,
                     innerPadding = innerPadding,
                     scrollBehavior = scrollBehavior,
+                    loadChangelogs = loadChangelogs,
                     backdrop = backdrop,
                     actionIconTint = actionIconTint,
                     secondaryContainer = secondaryContainer,

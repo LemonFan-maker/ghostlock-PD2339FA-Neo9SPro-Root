@@ -101,6 +101,24 @@
     <string name="app_profile_template_import_empty">¡El portapapeles está vacío!</string>
     <string name="app_profile_template_view">Ver plantilla</string>
     <string name="save_log">Guardar registros</string>
+    <string name="app_profile_affects_following_apps">Afecta a las siguientes aplicaciones</string>
+    <string name="settings_check_update">Comprobar actualización</string>
+    <string name="settings_check_update_summary">Comprobación automática de actualizaciones al abrir la aplicación</string>
+    <string name="settings_enable_predictive_back">Gesto atrás predictivo</string>
+    <string name="settings_enable_predictive_back_summary">Activa la compatibilidad con el gesto atrás predictivo.</string>
+    <string name="settings_enable_swipe_dismiss">Gesto de deslizar para volver</string>
+    <string name="settings_enable_swipe_dismiss_summary">Desliza desde el borde para volver a la página anterior.</string>
+    <string name="settings_pager_gesture_mode">Modo de gesto entre páginas</string>
+    <string name="settings_pager_gesture_native">Predeterminado</string>
+    <string name="settings_pager_gesture_cross_axis">Eje cruzado</string>
+    <string name="settings_module_check_update">Buscar actualizaciones de módulos</string>
+    <string name="grant_root_failed">¡No se ha podido conceder el acceso root!</string>
+    <string name="home_pr_build_warning">Esta es una compilación de depuración de un PR. ¡NO la uses en producción!</string>
+    <string name="home_pr_kernel_warning">El kernel se compiló con soporte de firma de PR. ¡No es un kernel de producción!</string>
+    <string name="action">Acción</string>
+    <string name="open">Abrir</string>
+    <string name="close">Cerrar</string>
+    <string name="external_link_open_failed">No se puede abrir el enlace</string>
     <string name="enable_web_debugging">Activar la depuración de WebView</string>
     <string name="select_file_tip">Se recomienda la imagen de partición %1$s</string>
     <string name="select_kmi">Selecciona KMI</string>
@@ -113,8 +131,6 @@
     <string name="selected_lkm">LKM seleccionado: %s</string>
     <string name="flash_failed">Flash falló</string>
     <string name="flash_success">Éxito de Flash</string>
-    <string name="grant_root_failed">¡No se ha podido conceder el acceso root!</string>
-    <string name="open">Abrir</string>
     <string name="select_file">Seleccionar y parchar un archivo</string>
     <string name="download_file">Descargar y parchar un archivo</string>
     <string name="download_dialog_title">Introduzca la URL de la imagen</string>
@@ -125,8 +141,6 @@
     <string name="settings_uninstall_temporary">Desinstalar temporalmente</string>
     <string name="settings_uninstall_permanent">Desinstalar permanentemente</string>
     <string name="settings_uninstall_permanent_message">Desinstalar SukiSU (Root y todos los módulos) completa y permanentemente.</string>
-    <string name="settings_check_update">Comprobar actualización</string>
-    <string name="settings_check_update_summary">Comprobación automática de actualizaciones al abrir la aplicación</string>
     <string name="enable_web_debugging_summary">Puede ser usado para depurar WebUI, por favor habilítalo sólo cuando sea necesario.</string>
     <string name="settings_restore_stock_image_message">Restaurar la imagen de fábrica stock (Si existe una copia de seguridad), por lo general se utiliza antes de OTA; si necesita desinstalar SukiSU, por favor, utilice \"Desinstalar permanentemente\".</string>
     <string name="settings_sucompat">Redirigir binario su</string>
@@ -138,5 +152,4 @@
     <string name="install_force_backup_summary">Asegúrate de que la imagen de arranque seleccionada sea la imagen original</string>
     <string name="settings_check_ci_update">Comprobar actualizaciones de CI</string>
     <string name="settings_check_ci_update_summary">Comprobar compilaciones de CI de la rama main en la página de inicio y notificar cuando haya una actualización disponible.</string>
-    <string name="settings_module_check_update">Comprobar actualizaciones de módulos</string>
 </resources>

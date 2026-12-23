@@ -1,3 +1,5 @@
+@file:Suppress("RETURN_VALUE_NOT_USED")
+
 package com.sukisu.nova.data.repository
 
 import android.content.Context

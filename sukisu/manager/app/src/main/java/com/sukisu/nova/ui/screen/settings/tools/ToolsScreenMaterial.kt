@@ -16,7 +16,7 @@ import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
@@ -71,10 +71,6 @@ fun ToolsMaterial(
                         onSelinuxToggle = actions.onSelinuxToggle
                     )
 
-                    KernelModulesSectionMaterial(
-                        onOpen = actions.onOpenKernelModules
-                    )
-
                     AllowlistBackupSectionMaterial(
                         onBackup = actions.onBackupAllowlist,
                         onRestore = actions.onRestoreAllowlist
@@ -108,29 +104,6 @@ private fun SelinuxToggleSectionMaterial(
                         onCheckedChange = onSelinuxToggle
                     )
                 }
-            )
-        })
-    )
-}
-
-@Composable
-private fun KernelModulesSectionMaterial(
-    onOpen: () -> Unit,
-) {
-    SegmentedColumn(
-        modifier = Modifier.padding(top = 12.dp),
-        content = listOf({
-            val title = customText(CustomTextKey.PAGE_KERNEL_MODULES)
-            SegmentedListItem(
-                headlineContent = { Text(title) },
-                supportingContent = { Text(stringResource(R.string.tools_kernel_modules_summary)) },
-                leadingContent = {
-                    IconTile(
-                        Icons.Rounded.Memory,
-                        title,
-                    )
-                },
-                onClick = onOpen,
             )
         })
     )

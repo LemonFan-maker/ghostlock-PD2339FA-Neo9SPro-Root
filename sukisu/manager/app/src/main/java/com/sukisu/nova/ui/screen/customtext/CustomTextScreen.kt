@@ -34,8 +34,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text as MaterialText
 import androidx.compose.material3.TextButton as MaterialTextButton
-import androidx.compose.material3.TopAppBar
+import com.sukisu.nova.ui.component.material.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +57,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.LocalUiMode
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.component.dialog.rememberConfirmDialog
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.material.ExpressiveScaffold
 import com.sukisu.nova.ui.component.material.IconTile
 import com.sukisu.nova.ui.component.material.SegmentedColumn
@@ -84,11 +86,12 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Undo
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -185,7 +188,7 @@ private fun CustomTextScreenMiuix(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )
@@ -194,7 +197,7 @@ private fun CustomTextScreenMiuix(
                     actions = {
                         MiuixIconButton(onClick = onResetAll) {
                             MiuixIcon(
-                                imageVector = MiuixIcons.Undo,
+                                imageVector = MiuixIcons.Symbol.Undo.toImageVector(),
                                 contentDescription = stringResource(R.string.custom_text_restore_all),
                                 tint = colorScheme.onBackground,
                             )
@@ -383,26 +386,32 @@ private fun CustomTextEditDialog(
                     ) {
                         if (hasVariables) {
                             key.formatArgs.forEachIndexed { index, arg ->
-                                TextField(
-                                    value = parts[index],
-                                    onValueChange = { updatePart(index, it) },
-                                    label = defaultParts[index],
-                                    useLabelAsPlaceholder = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                key(arg) {
+                                    val partFieldState = rememberControlledTextFieldState(parts[index]) {
+                                        updatePart(index, it)
+                                    }
+                                    TextField(
+                                        state = partFieldState,
+                                        label = defaultParts[index],
+                                        useLabelAsPlaceholder = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
                                 MiuixVariableRow(arg = arg)
                             }
+                            val lastPartFieldState = rememberControlledTextFieldState(parts.last()) {
+                                updatePart(parts.lastIndex, it)
+                            }
                             TextField(
-                                value = parts.last(),
-                                onValueChange = { updatePart(parts.lastIndex, it) },
+                                state = lastPartFieldState,
                                 label = defaultParts.last(),
                                 useLabelAsPlaceholder = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         } else {
+                            val textFieldState = rememberControlledTextFieldState(text) { text = it }
                             TextField(
-                                value = text,
-                                onValueChange = { text = it },
+                                state = textFieldState,
                                 label = defaultText,
                                 useLabelAsPlaceholder = true,
                                 modifier = Modifier.fillMaxWidth(),

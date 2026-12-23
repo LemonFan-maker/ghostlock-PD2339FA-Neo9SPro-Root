@@ -1,8 +1,9 @@
 package com.sukisu.nova.ui.screen.flash
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -20,26 +21,34 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sukisu.nova.R
-import com.sukisu.nova.ui.component.miuix.AppScaffold
-import com.sukisu.nova.ui.component.miuix.LogConsole
 import com.sukisu.nova.ui.component.KeyEventBlocker
+import com.sukisu.nova.ui.component.dialog.ModalGlassDialog
+import com.sukisu.nova.ui.component.dialog.dialogActionFocus
+import com.sukisu.nova.ui.component.miuix.AppScaffold
+import com.sukisu.nova.ui.component.miuix.SmallTopAppBar
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.util.BlurredBar
@@ -47,12 +56,18 @@ import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Share
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Share
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -62,7 +77,7 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  */
 
 
-// Lets you flash modules sequentially when mutiple zipUris are selected
+// Lets you flash modules sequentially when multiple zipUris are selected
 @Composable
 fun FlashScreenMiuix(
     state: FlashUiState,
@@ -70,22 +85,61 @@ fun FlashScreenMiuix(
 ) {
     val enableBlur = LocalEnableBlur.current
     val scrollState = rememberScrollState()
+    // Cancels the success auto-close as soon as the user drags the log.
+    LaunchedEffect(scrollState.interactionSource, actions.onUserInteraction) {
+        scrollState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Start) {
+                actions.onUserInteraction()
+            }
+        }
+    }
     val backdrop = rememberBlurBackdrop(enableBlur)
     val blurActive = backdrop != null
     val hasCustomBackground = LocalBackgroundImagePath.current.isNotEmpty()
     val barColor = if (blurActive || hasCustomBackground) Color.Transparent else colorScheme.surface
+    val blockVolumeKeys: (KeyEvent) -> Boolean = { it.key == Key.VolumeDown || it.key == Key.VolumeUp }
 
-    if (state.showJailbreakWarning) {
-        JailbreakFlashWarningDialog(
-            onConfirm = actions.onConfirmJailbreakWarning,
-            onDismiss = actions.onDismissJailbreakWarning,
-        )
+    val countdown = rememberJailbreakWarningCountdown(state.showJailbreakWarning)
+    val cancelFocus = remember { FocusRequester() }
+    val confirmFocus = remember { FocusRequester() }
+    ModalGlassDialog(
+        show = state.showJailbreakWarning,
+        initialFocus = cancelFocus,
+        lastFocus = if (countdown == 0) confirmFocus else cancelFocus,
+        modifier = Modifier.onPreviewKeyEvent(blockVolumeKeys),
+        title = stringResource(android.R.string.dialog_alert_title),
+        summary = stringResource(R.string.jailbreak_flash_warning),
+        onDismissRequest = actions.onDismissJailbreakWarning,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            GlassDialogButton(
+                modifier = Modifier.weight(1f).dialogActionFocus(cancelFocus),
+                onClick = actions.onDismissJailbreakWarning,
+            ) {
+                Text(stringResource(android.R.string.cancel), style = MiuixTheme.textStyles.button)
+            }
+            GlassDialogButton(
+                modifier = Modifier.weight(1f).dialogActionFocus(confirmFocus, enabled = countdown == 0),
+                enabled = countdown == 0,
+                onClick = actions.onConfirmJailbreakWarning,
+                role = GlassDialogButtonRole.Primary,
+            ) {
+                Text(
+                    if (countdown > 0) {
+                        stringResource(R.string.jailbreak_flash_warning_countdown, countdown)
+                    } else {
+                        stringResource(R.string.install_next)
+                    },
+                    style = MiuixTheme.textStyles.button
+                )
+            }
+        }
     }
 
     AppScaffold(
         topBar = {
             TopBar(
-                state.flashingStatus,
+                status = state.flashingStatus,
                 onBack = actions.onBack,
                 onSave = actions.onSaveLog,
                 backdrop = backdrop,
@@ -93,60 +147,40 @@ fun FlashScreenMiuix(
             )
         },
         floatingActionButton = {
-            when {
-                state.showRebootAction -> {
-                    val reboot = stringResource(id = state.rebootLabelRes)
-                    FloatingActionButton(
-                        modifier = Modifier
-                            .padding(
-                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                                        WindowInsets.captionBar.asPaddingValues().calculateBottomPadding() + 20.dp,
-                                end = 20.dp
-                            )
-                            .border(0.05.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
-                        onClick = actions.onReboot,
-                        shadowElevation = 0.dp,
-                        content = {
+            if (state.flashingStatus == FlashingStatus.SUCCESS) {
+                val isRebootAction = state.showRebootAction
+                FloatingActionButton(
+                    modifier = Modifier
+                        .padding(
+                            bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                                    WindowInsets.captionBar.asPaddingValues().calculateBottomPadding() + 20.dp,
+                            end = 20.dp
+                        ),
+                    onClick = {
+                        if (!state.actionInProgress) {
+                            if (isRebootAction) actions.onReboot() else actions.onClose()
+                        }
+                    },
+                    content = {
+                        if (state.actionInProgress) {
+                            InfiniteProgressIndicator(color = colorScheme.onPrimary)
+                        } else {
                             Icon(
-                                Icons.Rounded.Refresh,
-                                reboot,
-                                Modifier.size(40.dp),
+                                if (isRebootAction) Icons.Rounded.Refresh else Icons.Rounded.Close,
+                                if (isRebootAction) stringResource(id = state.rebootLabelRes) else stringResource(id = R.string.close),
+                                Modifier.size(28.dp),
                                 tint = colorScheme.onPrimary
                             )
-                        },
-                    )
-                }
-                state.showCloseAction -> {
-                    val close = stringResource(id = R.string.close)
-                    FloatingActionButton(
-                        modifier = Modifier
-                            .padding(
-                                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                                        WindowInsets.captionBar.asPaddingValues().calculateBottomPadding() + 20.dp,
-                                end = 20.dp
-                            )
-                            .border(0.05.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
-                        onClick = actions.onBack,
-                        shadowElevation = 0.dp,
-                        content = {
-                            Icon(
-                                Icons.Rounded.Close,
-                                close,
-                                Modifier.size(40.dp),
-                                tint = colorScheme.onPrimary
-                            )
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
         },
         popupHost = { },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        KeyEventBlocker {
-            it.key == Key.VolumeDown || it.key == Key.VolumeUp
-        }
+        KeyEventBlocker(blockVolumeKeys)
 
         Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
             Column(
@@ -157,13 +191,18 @@ fun FlashScreenMiuix(
                         start = innerPadding.calculateStartPadding(layoutDirection),
                         end = innerPadding.calculateEndPadding(layoutDirection),
                     )
-                    .verticalScroll(scrollState),
+                    .verticalScroll(state = scrollState, overscrollEffect = null),
             ) {
                 LaunchedEffect(state.text) {
                     scrollState.animateScrollTo(scrollState.maxValue)
                 }
                 Spacer(Modifier.height(innerPadding.calculateTopPadding()))
-                LogConsole(text = state.text)
+                Text(
+                    modifier = Modifier.padding(8.dp),
+                    text = state.text,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
                 Spacer(
                     Modifier.height(
                         12.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
@@ -186,6 +225,7 @@ private fun TopBar(
 ) {
     BlurredBar(backdrop) {
         SmallTopAppBar(
+            color = barColor,
             title = stringResource(
                 when (status) {
                     FlashingStatus.FLASHING -> R.string.flashing
@@ -193,28 +233,28 @@ private fun TopBar(
                     FlashingStatus.FAILED -> R.string.flash_failed
                 }
             ),
-            color = barColor,
             navigationIcon = {
-                IconButton(
+                GlassIconButton(
                     onClick = onBack
                 ) {
                     val layoutDirection = LocalLayoutDirection.current
                     Icon(
-                        modifier = Modifier.graphicsLayer {
+                        modifier = Modifier.size(28.dp).graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onBackground
                     )
                 }
             },
             actions = {
-                IconButton(
+                GlassIconButton(
                     onClick = onSave
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Share,
+                        modifier = Modifier.size(28.dp),
+                        imageVector = MiuixIcons.Symbol.Share.toImageVector(),
                         contentDescription = stringResource(id = R.string.save_log),
                         tint = colorScheme.onBackground
                     )

@@ -1,4 +1,8 @@
 name: Build LKM for KernelSU
+
+# Fans the KMI matrix out to ddk-lkm.yml. Kept as a reusable workflow so ci.yml
+# and release.yml stay short; the cost is that Forgejo also lists the caller
+# jobs (0s, no steps) in the run view.
 on:
   workflow_call:
     inputs:
@@ -28,9 +32,12 @@ on:
         default: false
         type: boolean
   workflow_dispatch:
+
 jobs:
   build-lkm:
+    name: LKM ${{ matrix.kmi }}
     strategy:
+      fail-fast: false
       matrix:
         kmi:
           - android12-5.10
@@ -40,7 +47,8 @@ jobs:
           - android14-6.1
           - android15-6.6
           - android16-6.12
-          - android17-6.18
+          - android17-6.18-kg5
+          - android17-6.18-kg6
     uses: ./.github/workflows/ddk-lkm.yml
     with:
       kmi: ${{ matrix.kmi }}
@@ -49,3 +57,4 @@ jobs:
       expected_hash: ${{ inputs.expected_hash || '' }}
       version_code: ${{ inputs.version_code || '' }}
       release_build: ${{ inputs.release_build }}
+    secrets: inherit

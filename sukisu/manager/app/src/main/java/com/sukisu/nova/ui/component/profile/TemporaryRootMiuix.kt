@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Timer
 import top.yukonga.miuix.kmp.basic.TextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.input.TextFieldValue
@@ -37,6 +38,7 @@ import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.theme.backgroundAwareCardColors
 import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.customText
@@ -155,6 +157,12 @@ internal fun TemporaryRootGrantDialogMiuix(options: List<RootGrantOption>, onDis
     }
 }
 
+/**
+ * Keeps the legacy `TextFieldValue` overload on purpose: the caller seeds the field with a
+ * trailing cursor selection and preserves selection/composition updates while filtering digits,
+ * which has no equivalent in the state-based text field API yet.
+ */
+@Suppress("DEPRECATION")
 @Composable
 internal fun TemporaryRootCustomDurationMiuix(
     input: TextFieldValue,

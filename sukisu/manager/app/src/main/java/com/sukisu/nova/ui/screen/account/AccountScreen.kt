@@ -1,7 +1,8 @@
+@file:Suppress("RETURN_VALUE_NOT_USED", "RETURN_VALUE_NOT_USED_COERCION")
+
 package com.sukisu.nova.ui.screen.account
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.OutputTransformation
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -43,8 +47,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
+import com.sukisu.nova.ui.component.material.TopAppBar
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,6 +76,7 @@ import com.sukisu.nova.ui.component.material.ExpressiveScaffold
 import com.sukisu.nova.ui.component.material.TopBarBackButton
 import com.sukisu.nova.ui.component.material.expressiveTopAppBarColors
 import com.sukisu.nova.ui.navigation3.LocalNavigator
+import androidx.core.net.toUri
 
 @Composable
 fun AccountScreen(viewModel: AccountViewModel = viewModel()) {
@@ -125,7 +130,8 @@ fun AccountScreen(viewModel: AccountViewModel = viewModel()) {
                             onLogout = viewModel::logout,
                             onOpenWeb = {
                                 viewModel.accountUrl()?.let { url ->
-                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,
+                                        url.toUri())) }
                                 }
                             },
                         )
@@ -140,7 +146,7 @@ fun AccountScreen(viewModel: AccountViewModel = viewModel()) {
         val login = state.deviceLogin ?: return@LaunchedEffect
         if (login.verifyUrl.isBlank()) return@LaunchedEffect
         runCatching {
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(login.verifyUrl)))
+            context.startActivity(Intent(Intent.ACTION_VIEW, login.verifyUrl.toUri()))
         }
     }
 
@@ -331,12 +337,12 @@ private fun AuthCard(state: AccountUiState, viewModel: AccountViewModel) {
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val passwordFieldState = rememberControlledTextFieldState(password) { password = it }
                 OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
+                    state = passwordFieldState,
                     label = { Text(stringResource(R.string.account_password)) },
-                    singleLine = true,
-                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    outputTransformation = if (showPassword) null else PasswordMask,
                     trailingIcon = {
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
@@ -417,12 +423,13 @@ private fun AuthCard(state: AccountUiState, viewModel: AccountViewModel) {
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                val registerPasswordFieldState =
+                    rememberControlledTextFieldState(registerPassword) { registerPassword = it }
                 OutlinedTextField(
-                    value = registerPassword,
-                    onValueChange = { registerPassword = it },
+                    state = registerPasswordFieldState,
                     label = { Text(stringResource(R.string.account_password_min)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    outputTransformation = PasswordMask,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -713,7 +720,7 @@ private fun DeviceLoginDialog(
                     if (login.verifyUrl.isNotBlank()) {
                         runCatching {
                             context.startActivity(
-                                Intent(Intent.ACTION_VIEW, Uri.parse(login.verifyUrl)),
+                                Intent(Intent.ACTION_VIEW, login.verifyUrl.toUri()),
                             )
                         }
                     }
@@ -733,4 +740,10 @@ private fun DeviceLoginDialog(
             }
         },
     )
+}
+
+private val PasswordMask = object : OutputTransformation {
+    override fun TextFieldBuffer.transformOutput() {
+        replace(0, length, "•".repeat(length))
+    }
 }

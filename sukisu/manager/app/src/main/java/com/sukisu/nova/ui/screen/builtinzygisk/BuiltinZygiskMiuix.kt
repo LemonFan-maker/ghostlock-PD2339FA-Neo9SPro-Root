@@ -38,11 +38,13 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
@@ -73,13 +75,13 @@ fun BuiltinZygiskMiuix(
                     title = customText(CustomTextKey.ZYGISK_DASHBOARD_TITLE),
                     color = barColor,
                     navigationIcon = {
-                        IconButton(onClick = onBack) {
+                        GlassIconButton(onClick = onBack) {
                             val layoutDirection = LocalLayoutDirection.current
                             Icon(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )
@@ -125,7 +127,7 @@ fun BuiltinZygiskMiuix(
                         )
                         IconButton(onClick = onRefresh) {
                             Icon(
-                                imageVector = MiuixIcons.Refresh,
+                                imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )
@@ -140,10 +142,10 @@ fun BuiltinZygiskMiuix(
                         endActions = {
                             StatusChipMiuix(
                                 text = stringResource(
-                                    if (status.monitorRunning) {
-                                        R.string.builtin_zygisk_status_running
-                                    } else {
-                                        R.string.builtin_zygisk_status_stopped
+                                    when {
+                                        !status.monitorRunning -> R.string.builtin_zygisk_status_stopped
+                                        status.monitorDetached -> R.string.builtin_zygisk_status_detached
+                                        else -> R.string.builtin_zygisk_status_running
                                     }
                                 ),
                                 ok = status.monitorRunning
@@ -312,10 +314,16 @@ fun BuiltinZygiskMiuix(
                         onCheckedChange = { onSetOption("custom_linker", if (it) "1" else "0") }
                     )
                     SwitchPreference(
-                        title = stringResource(R.string.builtin_zygisk_opt_lsplt),
-                        summary = stringResource(R.string.builtin_zygisk_opt_lsplt_summary),
-                        checked = uiState.config.pltEngine == "lsplt",
-                        onCheckedChange = { onSetOption("plt_engine", if (it) "lsplt" else "bytehook") }
+                        title = stringResource(R.string.builtin_zygisk_opt_detach_init),
+                        summary = stringResource(R.string.builtin_zygisk_opt_detach_init_summary),
+                        checked = uiState.config.detachInitAfterBoot,
+                        onCheckedChange = { onSetOption("detach_init_after_boot", if (it) "1" else "0") }
+                    )
+                    SwitchPreference(
+                        title = stringResource(R.string.builtin_zygisk_opt_yukiplt),
+                        summary = stringResource(R.string.builtin_zygisk_opt_yukiplt_summary),
+                        checked = uiState.config.pltEngine != "lsplt",
+                        onCheckedChange = { onSetOption("plt_engine", if (it) "yukiplt" else "lsplt") }
                     )
                 }
             }

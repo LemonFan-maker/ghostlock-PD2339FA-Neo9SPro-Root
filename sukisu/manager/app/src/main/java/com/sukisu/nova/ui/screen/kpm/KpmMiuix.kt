@@ -2,15 +2,41 @@ package com.sukisu.nova.ui.screen.kpm
 
 import android.content.Context
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,19 +57,34 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sukisu.nova.R
-import com.sukisu.nova.ui.util.CustomTextKey
-import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.data.model.KpmModule
 import com.sukisu.nova.ui.component.ConfigResults
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
+import com.sukisu.nova.ui.theme.MaterialExpressivePalette
 import com.sukisu.nova.ui.util.BlurredBar
+import com.sukisu.nova.ui.util.CustomTextKey
+import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import com.sukisu.nova.ui.viewmodel.KpmViewModel
-import top.yukonga.miuix.kmp.basic.*
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
+import top.yukonga.miuix.kmp.basic.FloatingActionButton
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -122,7 +163,7 @@ fun KpmMiuix(viewModel: KpmViewModel, actions: KpmActions, bottomInnerPadding: D
                                 }
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(stringResource(R.string.kpm_modules_title), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
-                                    Text(if (state.hasLoaded) stringResource(R.string.kpm_loaded_count, state.moduleList.size)
+                                    Text(if (state.hasLoaded) stringResource(R.string.kpm_loaded_count, state.moduleList.count { it.loaded }, state.moduleList.size)
                                         else stringResource(R.string.kpm_overview_description), fontSize = 14.sp, color = colorScheme.onSurfaceVariantSummary)
                                 }
                             }
@@ -130,9 +171,13 @@ fun KpmMiuix(viewModel: KpmViewModel, actions: KpmActions, bottomInnerPadding: D
                     }
                     item(key = "search") {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextField(value = state.searchQuery, onValueChange = actions.onSearchTextChange,
+                            val searchFieldState = rememberControlledTextFieldState(
+                                state.searchQuery,
+                                actions.onSearchTextChange,
+                            )
+                            TextField(state = searchFieldState,
                                 label = stringResource(R.string.kpm_search), modifier = Modifier.weight(1f),
-                                singleLine = true, useLabelAsPlaceholder = state.searchQuery.isEmpty())
+                                lineLimits = TextFieldLineLimits.SingleLine, useLabelAsPlaceholder = state.searchQuery.isEmpty())
                             if (state.searchQuery.isNotEmpty()) IconButton(onClick = { actions.onSearchTextChange("") }) {
                                 Icon(Icons.Rounded.Close, stringResource(R.string.kpm_clear_search), tint = colorScheme.onSurface)
                             }
@@ -198,7 +243,7 @@ fun KpmMiuix(viewModel: KpmViewModel, actions: KpmActions, bottomInnerPadding: D
 }
 
 @Composable
-private fun KpmMiuixModule(module: KpmViewModel.ModuleInfo, busy: Boolean, actions: KpmActions, modifier: Modifier) {
+private fun KpmMiuixModule(module: KpmModule, busy: Boolean, actions: KpmActions, modifier: Modifier) {
     AppCard(modifier = modifier.fillMaxWidth(), insideMargin = PaddingValues(20.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -209,6 +254,12 @@ private fun KpmMiuixModule(module: KpmViewModel.ModuleInfo, busy: Boolean, actio
                     Text(module.name, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
                     val metadata = listOf(module.version, module.author).filter { it.isNotBlank() }.joinToString(" · ")
                     if (metadata.isNotBlank()) Text(metadata, fontSize = 13.sp, color = colorScheme.onSurfaceVariantSummary)
+                    val status = listOfNotNull(
+                        stringResource(R.string.kpm_status_loaded).takeIf { module.loaded },
+                        stringResource(R.string.kpm_status_not_installed).takeIf { !module.installed },
+                        stringResource(R.string.kpm_status_autostart).takeIf { module.enabled },
+                    ).joinToString(" · ")
+                    if (status.isNotBlank()) Text(status, fontSize = 12.sp, color = colorScheme.primary)
                 }
             }
             if (module.description.isNotBlank()) Text(module.description, fontSize = 14.sp, color = colorScheme.onSurfaceVariantSummary,
@@ -220,6 +271,8 @@ private fun KpmMiuixModule(module: KpmViewModel.ModuleInfo, busy: Boolean, actio
             }
             HorizontalDivider(color = colorScheme.outline.copy(alpha = 0.25f))
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(text = stringResource(R.string.kpm_config), onClick = { actions.onOpenDetail(module.id) },
+                    enabled = !busy, colors = ButtonDefaults.textButtonColorsPrimary())
                 if (module.hasAction) TextButton(text = stringResource(R.string.kpm_control), onClick = { actions.onShowInputDialog(module.id) },
                     enabled = !busy, colors = ButtonDefaults.textButtonColorsPrimary())
                 TextButton(text = stringResource(R.string.kpm_uninstall), onClick = { actions.onRequestUninstall(module.id) }, enabled = !busy)
@@ -230,38 +283,12 @@ private fun KpmMiuixModule(module: KpmViewModel.ModuleInfo, busy: Boolean, actio
 
 @Composable
 private fun KpmMiuixDialogs(state: KpmUiState, actions: KpmActions) {
-    if (state.showInstallModeDialog) OverlayDialog(
-        show = true, title = stringResource(R.string.kpm_install_mode), onDismissRequest = actions.onDismissInstallDialog,
-        content = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(state.tempModuleName.orEmpty(), fontWeight = FontWeight.SemiBold, color = colorScheme.onSurface)
-                Text(stringResource(R.string.kpm_load_description), color = colorScheme.onSurfaceVariantSummary)
-                TextButton(text = stringResource(R.string.kpm_install_mode_load), onClick = { actions.onConfirmInstall(false) },
-                    enabled = !state.isBusy, modifier = Modifier.fillMaxWidth())
-                Text(stringResource(R.string.kpm_embed_description), color = colorScheme.onSurfaceVariantSummary)
-                TextButton(text = stringResource(R.string.kpm_install_mode_embed), onClick = { actions.onConfirmInstall(true) },
-                    enabled = !state.isBusy, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
-                if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                TextButton(text = stringResource(R.string.cancel), onClick = actions.onDismissInstallDialog,
-                    enabled = !state.isBusy, modifier = Modifier.fillMaxWidth())
-            }
-        }
-    )
-    val input = state.inputDialogState
-    if (input.visible) {
-        var args by rememberSaveable(input.moduleId) { mutableStateOf(input.args) }
-        OverlayDialog(show = true, title = stringResource(R.string.kpm_control), onDismissRequest = actions.onHideInputDialog, content = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(input.moduleId.orEmpty(), color = colorScheme.onSurfaceVariantSummary)
-                TextField(value = args, onValueChange = { args = it }, enabled = !state.isBusy,
-                    label = stringResource(R.string.kpm_args), modifier = Modifier.fillMaxWidth(), singleLine = true, useLabelAsPlaceholder = args.isEmpty())
-                if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    TextButton(text = stringResource(R.string.cancel), onClick = actions.onHideInputDialog, enabled = !state.isBusy, modifier = Modifier.weight(1f))
-                    TextButton(text = stringResource(R.string.confirm), onClick = { actions.onInputArgsChange(args); actions.onExecuteControl() },
-                        enabled = !state.isBusy, modifier = Modifier.weight(1f), colors = ButtonDefaults.textButtonColorsPrimary())
-                }
-            }
-        })
+    if (!state.showInstallModeDialog && !state.inputDialogState.visible) return
+    // Both KPM dialogs stay MD3E on the Miuix shell: one dialog implementation
+    // shared with the Material page, and a palette that follows the manager's
+    // light/dark, AMOLED and key-colour settings.
+    MaterialExpressivePalette {
+        KpmInstallModeDialog(state, actions)
+        KpmMaterialControlDialog(state.inputDialogState, state.isBusy, actions)
     }
 }

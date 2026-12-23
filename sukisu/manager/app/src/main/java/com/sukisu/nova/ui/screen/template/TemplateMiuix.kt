@@ -3,24 +3,20 @@ package com.sukisu.nova.ui.screen.template
 import android.annotation.SuppressLint
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -32,7 +28,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Fingerprint
 import androidx.compose.material.icons.outlined.Group
@@ -55,24 +50,31 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
-import com.sukisu.nova.ui.util.customText
-import com.sukisu.nova.ui.util.CustomTextKey
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sukisu.nova.R
+import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.data.model.TemplateInfo
 import com.sukisu.nova.ui.component.ListPopupDefaults
-import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.component.miuix.DropdownItem
+import com.sukisu.nova.ui.component.miuix.SmallTopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.util.BlurredBar
+import com.sukisu.nova.ui.util.horizontalOnly
+import com.sukisu.nova.ui.util.overScrollTopAppBar
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
+import com.sukisu.nova.ui.util.shouldShowSplitPane
+import com.sukisu.nova.ui.util.verticalOnly
+import com.sukisu.nova.ui.util.withContentPadding
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -87,18 +89,17 @@ import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
-import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 /**
@@ -162,8 +163,6 @@ fun AppProfileTemplateScreenMiuix(
         },
         floatingActionButton = {
             FloatingActionButton(
-                containerColor = colorScheme.primary,
-                shadowElevation = 0.dp,
                 onClick = actions.onCreateTemplate,
                 modifier = Modifier
                     .offset {
@@ -173,13 +172,12 @@ fun AppProfileTemplateScreenMiuix(
                         bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                                 WindowInsets.captionBar.asPaddingValues().calculateBottomPadding() + 20.dp,
                         end = 20.dp
-                    )
-                    .border(0.05.dp, colorScheme.outline.copy(alpha = 0.5f), CircleShape),
+                    ),
                 content = {
                     Icon(
                         Icons.Rounded.Add,
                         null,
-                        Modifier.size(40.dp),
+                        Modifier.size(28.dp),
                         tint = colorScheme.onPrimary
                     )
                 },
@@ -194,35 +192,6 @@ fun AppProfileTemplateScreenMiuix(
         },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
-        if (state.templateList.isEmpty() && !state.isRefreshing) {
-            val layoutDirection = LocalLayoutDirection.current
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(
-                        start = innerPadding.calculateStartPadding(layoutDirection),
-                        end = innerPadding.calculateEndPadding(layoutDirection),
-                        bottom = innerPadding.calculateBottomPadding(),
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (state.offline) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(text = stringResource(R.string.network_offline), color = colorScheme.onSurfaceVariantSummary, fontSize = 16.sp)
-                        Spacer(Modifier.height(12.dp))
-                        TextButton(
-                            modifier = Modifier
-                                .padding(horizontal = 24.dp)
-                                .fillMaxWidth(),
-                            text = stringResource(R.string.network_retry),
-                            onClick = { actions.onRefresh(false) },
-                        )
-                    }
-                } else {
-                    InfiniteProgressIndicator()
-                }
-            }
-        }
         val pullToRefreshState = rememberPullToRefreshState()
         val refreshTexts = listOf(
             stringResource(R.string.refresh_pulling),
@@ -230,28 +199,26 @@ fun AppProfileTemplateScreenMiuix(
             stringResource(R.string.refresh_refresh),
             stringResource(R.string.refresh_complete),
         )
-        val layoutDirection = LocalLayoutDirection.current
+        val verticalPadding = innerPadding.verticalOnly()
         PullToRefresh(
+            modifier = (if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                .padding(innerPadding.horizontalOnly()),
             isRefreshing = state.isRefreshing,
             pullToRefreshState = pullToRefreshState,
             onRefresh = { actions.onRefresh(true) },
             refreshTexts = refreshTexts,
-            contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 12.dp,
-                start = innerPadding.calculateStartPadding(layoutDirection),
-                end = innerPadding.calculateEndPadding(layoutDirection)
-            ),
+            contentPadding = verticalPadding.withContentPadding(extraTop = 12.dp),
         ) {
-            Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+            Box {
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxHeight()
                         .scrollEndHaptic()
-                        .overScrollVertical()
+                        .overScrollTopAppBar(scrollBehavior)
                         .nestedScroll(nestedScrollConnection)
                         .nestedScroll(scrollBehavior.nestedScrollConnection)
                         .padding(horizontal = 12.dp),
-                    contentPadding = innerPadding,
+                    contentPadding = verticalPadding,
                     overscrollEffect = null
                 ) {
                     item {
@@ -272,6 +239,30 @@ fun AppProfileTemplateScreenMiuix(
                         )
                     }
                 }
+                if (state.templateList.isEmpty() && !state.isRefreshing) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .padding(bottom = verticalPadding.calculateBottomPadding()),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (state.offline) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(text = stringResource(R.string.network_offline), color = colorScheme.onSurfaceVariantSummary, fontSize = 16.sp)
+                                Spacer(Modifier.height(12.dp))
+                                TextButton(
+                                    modifier = Modifier
+                                        .padding(horizontal = 24.dp)
+                                        .fillMaxWidth(),
+                                    text = stringResource(R.string.network_retry),
+                                    onClick = { actions.onRefresh(false) },
+                                )
+                            }
+                        } else {
+                            InfiniteProgressIndicator()
+                        }
+                    }
+                }
             }
         }
     }
@@ -282,7 +273,7 @@ private fun TemplateItem(
     template: TemplateInfo,
     onClick: () -> Unit,
 ) {
-    AppCard(
+    Card(
         modifier = Modifier.padding(bottom = 12.dp),
         onClick = onClick,
         showIndication = true,
@@ -321,10 +312,10 @@ private fun TemplateItem(
             }
 
             Text(
-                text = "${template.id}${if (template.author.isEmpty()) "" else ", ${template.author}"}",
+                text = "${template.id}${if (template.author.isEmpty()) "" else " by @${template.author}"}",
                 modifier = Modifier.padding(top = 1.dp),
                 fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight(550),
                 color = colorScheme.onSurfaceVariantSummary,
             )
 
@@ -390,70 +381,80 @@ private fun TopBar(
     backdrop: LayerBackdrop?,
     barColor: Color,
 ) {
-    BlurredBar(backdrop) {
-        TopAppBar(
-            color = barColor,
-            title = customText(CustomTextKey.PAGE_TEMPLATE),
-            navigationIcon = {
-                IconButton(
-                    onClick = onBack
-                ) {
-                    val layoutDirection = LocalLayoutDirection.current
-                    Icon(
-                        modifier = Modifier.graphicsLayer {
-                            if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
-                        },
-                        imageVector = MiuixIcons.Back,
-                        contentDescription = null,
-                        tint = colorScheme.onBackground
-                    )
-                }
-            },
-            actions = {
-                val showTopPopup = remember { mutableStateOf(false) }
-                OverlayListPopup(
-                    show = showTopPopup.value,
-                    popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                    alignment = PopupPositionProvider.Align.TopEnd,
-                    onDismissRequest = {
-                        showTopPopup.value = false
-                    },
-                    content = {
-                        ListPopupColumn {
-                            val items = listOf(
-                                stringResource(id = R.string.app_profile_import_from_clipboard),
-                                stringResource(id = R.string.app_profile_export_to_clipboard)
+    val title = customText(CustomTextKey.PAGE_TEMPLATE)
+    val navigationIcon = @Composable {
+        IconButton(
+            onClick = onBack
+        ) {
+            val layoutDirection = LocalLayoutDirection.current
+            Icon(
+                modifier = Modifier.size(28.dp).graphicsLayer {
+                    if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+                },
+                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
+                contentDescription = null,
+                tint = colorScheme.onSurface
+            )
+        }
+    }
+    val actions: @Composable RowScope.() -> Unit = {
+        Box {
+            val showMenu = remember { mutableStateOf(false) }
+            IconButton(
+                onClick = { showMenu.value = true },
+                holdDownState = showMenu.value,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Symbol.Copy.toImageVector(),
+                    contentDescription = stringResource(R.string.app_profile_import_export),
+                    tint = colorScheme.onSurface,
+                )
+            }
+            OverlayListPopup(
+                show = showMenu.value,
+                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
+                alignment = PopupPositionProvider.Align.TopEnd,
+                onDismissRequest = { showMenu.value = false },
+                content = {
+                    ListPopupColumn {
+                        val items = listOf(
+                            stringResource(R.string.app_profile_import_from_clipboard),
+                            stringResource(R.string.app_profile_export_to_clipboard),
+                        )
+                        items.forEachIndexed { index, text ->
+                            DropdownItem(
+                                text = text,
+                                optionSize = items.size,
+                                index = index,
+                                onSelectedIndexChange = { selected ->
+                                    if (selected == 0) onImport() else onExport()
+                                    showMenu.value = false
+                                },
                             )
-                            items.forEachIndexed { index, text ->
-                                DropdownItem(
-                                    text = text,
-                                    optionSize = items.size,
-                                    index = index,
-                                    onSelectedIndexChange = { selectedIndex ->
-                                        if (selectedIndex == 0) {
-                                            onImport()
-                                        } else {
-                                            onExport()
-                                        }
-                                        showTopPopup.value = false
-                                    }
-                                )
-                            }
                         }
                     }
-                )
-                IconButton(
-                    onClick = { showTopPopup.value = true },
-                    holdDownState = showTopPopup.value
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.Copy,
-                        contentDescription = stringResource(id = R.string.app_profile_import_export),
-                        tint = colorScheme.onBackground
-                    )
-                }
-            },
-            scrollBehavior = scrollBehavior
-        )
+                },
+            )
+        }
+    }
+    BlurredBar(backdrop, scrollBehavior = scrollBehavior) {
+        // A split pane keeps the page's own pane title; there is no room for the collapsing
+        // large title, so it uses the pinned small bar instead.
+        if (shouldShowSplitPane()) {
+            SmallTopAppBar(
+                title = title,
+                color = barColor,
+                navigationIcon = navigationIcon,
+                actions = actions,
+            )
+        } else {
+            TopAppBar(
+                title = title,
+                color = barColor,
+                navigationIcon = navigationIcon,
+                actions = actions,
+                scrollBehavior = scrollBehavior,
+            )
+        }
     }
 }

@@ -2,8 +2,8 @@ package com.sukisu.nova.ui.screen.module
 
 import android.annotation.SuppressLint
 import android.app.Activity.RESULT_OK
-import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -19,25 +19,19 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.add
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,12 +40,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -61,11 +61,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,65 +75,77 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.FixedScale
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import com.sukisu.nova.ui.util.customText
-import com.sukisu.nova.ui.util.CustomTextKey
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
-import com.sukisu.nova.R
 import com.sukisu.nova.data.model.Module
 import com.sukisu.nova.data.model.ModuleUpdateInfo
 import com.sukisu.nova.data.repository.isSoftRebootPreferred
-import com.sukisu.nova.ui.component.ListPopupDefaults
-import com.sukisu.nova.ui.component.ObserveAsEvents
-import com.sukisu.nova.ui.component.ScrollToTopOnChange
-import com.sukisu.nova.ui.component.SearchStatus
+import com.sukisu.nova.R
+import com.sukisu.nova.ui.component.bottombar.miuixPageHorizontalInsets
+import com.sukisu.nova.ui.component.bottombar.miuixPageTopBarInsets
 import com.sukisu.nova.ui.component.dialog.rememberConfirmDialog
 import com.sukisu.nova.ui.component.dialog.rememberLoadingDialog
+import com.sukisu.nova.ui.component.ListPopupDefaults
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
+import com.sukisu.nova.ui.component.miuix.GlassMenuButton
 import com.sukisu.nova.ui.component.miuix.SearchBarFake
 import com.sukisu.nova.ui.component.miuix.SearchBox
 import com.sukisu.nova.ui.component.miuix.SearchPager
+import com.sukisu.nova.ui.component.miuix.TopAppBar
+import com.sukisu.nova.ui.component.ObserveAsEvents
+import com.sukisu.nova.ui.component.ScrollToTopOnChange
+import com.sukisu.nova.ui.component.SearchStatus
+import com.sukisu.nova.ui.theme.backgroundAwareCardColors
+import com.sukisu.nova.ui.theme.isInDarkTheme
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.theme.LocalModuleDescriptionMaxLines
-import com.sukisu.nova.ui.theme.backgroundAwareCardColors
-import com.sukisu.nova.ui.theme.isInDarkTheme
 import com.sukisu.nova.ui.util.BlurredBar
+import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.getFileName
+import com.sukisu.nova.ui.util.horizontalOnly
+import com.sukisu.nova.ui.util.LocalPageBackdrop
+import com.sukisu.nova.ui.util.overScrollTopAppBar
 import com.sukisu.nova.ui.util.reboot
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
-import sh.calvin.reorderable.ReorderableItem
+import com.sukisu.nova.ui.util.rememberTopBarOverlap
+import com.sukisu.nova.ui.util.shouldShowSplitPane
+import com.sukisu.nova.ui.util.verticalOnly
+import com.sukisu.nova.ui.util.withContentPadding
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import sh.calvin.reorderable.rememberReorderableLazyListState
+import sh.calvin.reorderable.ReorderableItem
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.FloatingActionButtonDefaults
@@ -143,6 +156,8 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
+import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
+import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SnackbarDuration
 import top.yukonga.miuix.kmp.basic.SnackbarHost
 import top.yukonga.miuix.kmp.basic.SnackbarHostState
@@ -151,17 +166,26 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButton
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButton
+import top.yukonga.miuix.kmp.glass.GlassFloatingActionButtonDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
+import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Sort
-import top.yukonga.miuix.kmp.icon.extended.Undo
-import top.yukonga.miuix.kmp.icon.extended.UploadCloud
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Undo
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -269,161 +293,175 @@ fun ModulePagerMiuix(
 
     val backdrop = rememberBlurBackdrop(enableBlur)
     val hasCustomBackground = LocalBackgroundImagePath.current.isNotEmpty()
+    val barColor = if (backdrop != null || hasCustomBackground) Color.Transparent else colorScheme.surface
 
     AppScaffold(
         containerColor = if (hasCustomBackground) Color.Transparent else colorScheme.surface,
         topBar = {
             BlurredBar(backdrop = backdrop, scrollBehavior = scrollBehavior) {
-                searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
-                    TopAppBar(
-                        color = Color.Transparent,
-                        title = customText(CustomTextKey.PAGE_MODULES),
-                        actions = {
-                            Box {
-                                val showTopPopup = remember { mutableStateOf(false) }
-                                IconButton(
-                                    onClick = { showTopPopup.value = true },
-                                    holdDownState = showTopPopup.value
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Sort,
-                                        tint = colorScheme.onSurface,
-                                        contentDescription = null
-                                    )
-                                }
-                                OverlayListPopup(
-                                    show = showTopPopup.value,
-                                    popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                    alignment = PopupPositionProvider.Align.TopEnd,
-                                    onDismissRequest = {
-                                        showTopPopup.value = false
-                                    },
-                                    content = {
-                                        ListPopupColumn {
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_enabled_first),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortEnabledFirst,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortEnabledFirst()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 0
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_metamodule_first),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortMetamoduleFirst,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortMetamoduleFirst()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 1
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_zygisk_first),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortZygiskFirst,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortZygiskFirst()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 2
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_webui_first),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortWebUiFirst,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortWebUiFirst()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 3
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_action_first),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortActionFirst,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortActionFirst()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 4
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_name_asc),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortNameOrder == ModuleNameSort.ASCENDING,
-                                                onSelectedIndexChange = {
-                                                    actions.onSetSortNameOrder(ModuleNameSort.ASCENDING)
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 5
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_name_desc),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortNameOrder == ModuleNameSort.DESCENDING,
-                                                onSelectedIndexChange = {
-                                                    actions.onSetSortNameOrder(ModuleNameSort.DESCENDING)
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 6
-                                            )
-                                            DropdownImpl(
-                                                text = stringResource(R.string.module_sort_manual),
-                                                optionSize = 8,
-                                                isSelected = uiState.sortManual,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleSortManual()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 7
-                                            )
-                                        }
-                                    }
-                                )
-                            }
-                        },
-                        navigationIcon = {
+                TopAppBar(
+                    // The glass bar runs the library's search transition itself (shrink, blur,
+                    // fade) instead of the slot fading out underneath it.
+                    contentModifier = Modifier.glassSearchBarTransition(
+                        expanded = searchStatus.shouldExpand(),
+                        blurEnabled = enableBlur,
+                    ) { 1f },
+                    color = barColor,
+                    title = customText(CustomTextKey.PAGE_MODULES),
+                    actions = {
+                        GlassIconButton(
+                            onClick = actions.onOpenKernelModules,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Memory,
+                                tint = colorScheme.onSurface,
+                                contentDescription = stringResource(R.string.kmod_title),
+                            )
+                        }
+                        Box {
+                            val showTopPopup = remember { mutableStateOf(false) }
                             IconButton(
-                                onClick = actions.onOpenRepo,
+                                onClick = { showTopPopup.value = true },
+                                holdDownState = showTopPopup.value
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Download,
+                                    imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
                                     tint = colorScheme.onSurface,
                                     contentDescription = null
                                 )
                             }
-                        },
-                        scrollBehavior = scrollBehavior,
-                        bottomContent = {
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
-                                    .onGloballyPositioned { coordinates ->
-                                        with(density) {
-                                            val newOffsetY = coordinates.positionInWindow().y.toDp()
-                                            if (searchStatus.offsetY != newOffsetY) {
-                                                actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
-                                            }
+                            OverlayListPopup(
+                                show = showTopPopup.value,
+                                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
+                                alignment = PopupPositionProvider.Align.TopEnd,
+                                onDismissRequest = {
+                                    showTopPopup.value = false
+                                },
+                                content = {
+                                    ListPopupColumn {
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_enabled_first),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortEnabledFirst,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortEnabledFirst()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 0
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_metamodule_first),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortMetamoduleFirst,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortMetamoduleFirst()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 1
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_zygisk_first),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortZygiskFirst,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortZygiskFirst()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 2
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_webui_first),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortWebUiFirst,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortWebUiFirst()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 3
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_action_first),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortActionFirst,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortActionFirst()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 4
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_name_asc),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortNameOrder == ModuleNameSort.ASCENDING,
+                                            onSelectedIndexChange = {
+                                                actions.onSetSortNameOrder(ModuleNameSort.ASCENDING)
+                                                showTopPopup.value = false
+                                            },
+                                            index = 5
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_name_desc),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortNameOrder == ModuleNameSort.DESCENDING,
+                                            onSelectedIndexChange = {
+                                                actions.onSetSortNameOrder(ModuleNameSort.DESCENDING)
+                                                showTopPopup.value = false
+                                            },
+                                            index = 6
+                                        )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.module_sort_manual),
+                                            optionSize = 8,
+                                            isSelected = uiState.sortManual,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleSortManual()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 7
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        GlassIconButton(
+                            onClick = actions.onOpenRepo,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Download.toImageVector(),
+                                tint = colorScheme.onSurface,
+                                contentDescription = null
+                            )
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    bottomContent = {
+                        Box(
+                            modifier = Modifier
+                                .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
+                                .onGloballyPositioned { coordinates ->
+                                    with(density) {
+                                        val newOffsetY = coordinates.positionInWindow().y.toDp()
+                                        if (searchStatus.offsetY != newOffsetY) {
+                                            actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
                                         }
                                     }
-                                    .then(
-                                        if (searchStatus.isCollapsed()) {
-                                            Modifier.pointerInput(Unit) {
-                                                detectTapGestures {
-                                                    actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
-                                                }
+                                }
+                                .then(
+                                    if (searchStatus.isCollapsed()) {
+                                        Modifier.pointerInput(Unit) {
+                                            detectTapGestures {
+                                                actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
                                             }
-                                        } else Modifier,
-                                    ),
-                            ) {
-                                SearchBarFake(searchStatus.label, dynamicTopPadding)
-                            }
+                                        }
+                                    } else Modifier,
+                                ),
+                        ) {
+                            SearchBarFake(searchStatus.label, dynamicTopPadding)
                         }
-                    )
-                }
+                    }
+                )
             }
         },
         floatingActionButton = {
@@ -494,6 +532,7 @@ fun ModulePagerMiuix(
             }
         },
         popupHost = {
+            if (uiState.magiskInstalled) return@AppScaffold
             searchStatus.SearchPager(
                 onSearchStatusChange = actions.onSearchStatusChange,
                 defaultResult = {},
@@ -545,7 +584,7 @@ fun ModulePagerMiuix(
             }
             return@AppScaffold
         }
-        val layoutDirection = LocalLayoutDirection.current
+        val verticalPadding = innerPadding.verticalOnly()
         searchStatus.SearchBox {
             val pullToRefreshState = rememberPullToRefreshState()
             val refreshTexts = listOf(
@@ -555,12 +594,11 @@ fun ModulePagerMiuix(
                 stringResource(R.string.refresh_complete),
             )
             val contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 6.dp,
-                start = innerPadding.calculateStartPadding(layoutDirection),
-                end = innerPadding.calculateEndPadding(layoutDirection),
+                top = verticalPadding.calculateTopPadding() + 6.dp,
                 bottom = bottomInnerPadding + FloatingActionButtonDefaults.MinHeight + 20.dp + 12.dp,
             )
             PullToRefresh(
+                modifier = Modifier.padding(innerPadding.horizontalOnly()),
                 isRefreshing = uiState.isRefreshing,
                 pullToRefreshState = pullToRefreshState,
                 onRefresh = {
@@ -575,9 +613,7 @@ fun ModulePagerMiuix(
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(
-                                top = innerPadding.calculateTopPadding(),
-                                start = innerPadding.calculateStartPadding(layoutDirection),
-                                end = innerPadding.calculateEndPadding(layoutDirection),
+                                top = verticalPadding.calculateTopPadding(),
                                 bottom = bottomInnerPadding
                             ),
                         contentAlignment = Alignment.Center
@@ -735,7 +771,7 @@ private fun ModuleShortcutDialog(
                             modifier = Modifier.padding(start = 12.dp)
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Undo,
+                                imageVector = MiuixIcons.Symbol.Undo.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onSurface,
                                 modifier = Modifier.size(28.dp),
@@ -743,9 +779,8 @@ private fun ModuleShortcutDialog(
                         }
                     }
                 }
-                TextField(
-                    value = shortcutState.name,
-                    onValueChange = shortcutState::updateName,
+                GlassTextField(
+                    state = shortcutState.nameField,
                     label = stringResource(id = R.string.module_shortcut_name_label)
                 )
                 if (shortcutState.hasExistingShortcut) {
@@ -1196,7 +1231,7 @@ fun ModuleItem(
                         ) {
                             Icon(
                                 modifier = Modifier.size(20.dp),
-                                imageVector = MiuixIcons.UploadCloud,
+                                imageVector = MiuixIcons.Symbol.UploadCloud.toImageVector(),
                                 tint = updateTint,
                                 contentDescription = stringResource(R.string.module_update),
                             )
@@ -1231,9 +1266,9 @@ fun ModuleItem(
                         Icon(
                             modifier = Modifier.size(20.dp),
                             imageVector = if (module.remove) {
-                                MiuixIcons.Undo
+                                MiuixIcons.Symbol.Undo.toImageVector()
                             } else {
-                                MiuixIcons.Delete
+                                MiuixIcons.Symbol.Delete.toImageVector()
                             },
                             tint = actionIconTint,
                             contentDescription = null

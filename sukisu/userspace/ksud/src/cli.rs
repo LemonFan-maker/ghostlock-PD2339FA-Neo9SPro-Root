@@ -7,12 +7,13 @@ use log::{LevelFilter, error, info};
 
 use crate::boot_patch::{BootPatchArgs, BootRestoreArgs};
 use crate::lkm_image::BootPatchV2Args;
+use crate::mkbootfs::MkbootfsArgs;
 use crate::module::regenerate_preinit;
 #[cfg(target_arch = "aarch64")]
 use crate::susfs;
 use crate::{
-    apk_sign, assets, debug, defs, init_event, ksu_uapi, ksucalls, module, module_config, sulog,
-    umount, utils,
+    apk_sign, assets, debug, defs, init_event, kmod, ksu_uapi, ksucalls, module, module_config,
+    sulog, umount, utils,
 };
 
 /// KernelSU userspace cli
@@ -35,6 +36,12 @@ enum Commands {
     Module {
         #[command(subcommand)]
         command: Module,
+    },
+
+    /// Manage loose kernel modules (.ko) installed under /data/adb/kmods
+    Kmod {
+        #[command(subcommand)]
+        command: KmodCommand,
     },
 
     /// Manage built-in Zygisk
@@ -157,6 +164,9 @@ enum Commands {
         #[command(subcommand)]
         command: crate::boot_patch::BootKernelCommand,
     },
+
+    /// Pack directories into a newc cpio archive for Android boot ramdisks
+    Mkbootfs(MkbootfsArgs),
 
     /// Show boot information
     BootInfo {
@@ -458,6 +468,86 @@ enum PreinitCmd {
     Status,
     /// re-enable preinit after it was disabled by repeated failed boots
     Reset,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum KmodCommand {
+    /// List managed and loaded kernel modules as JSON
+    List,
+
+    /// Install a kernel module (.ko) into /data/adb/kmods
+    Install {
+        /// path to the .ko file
+        file: PathBuf,
+
+        /// module name (derived from .modinfo when omitted)
+        #[arg(long)]
+        name: Option<String>,
+
+        /// how the module is loaded
+        #[arg(long, value_enum, default_value = "ksud")]
+        method: kmod::LoadMethod,
+
+        /// custom load command (%s = path, %a = parameters)
+        #[arg(long, allow_hyphen_values = true)]
+        command: Option<String>,
+
+        /// module load parameters
+        #[arg(long, allow_hyphen_values = true)]
+        params: Option<String>,
+
+        /// load automatically during boot
+        #[arg(long, value_enum, default_value = "off")]
+        boot_stage: kmod::BootStage,
+
+        /// load immediately after installing
+        #[arg(long)]
+        load: bool,
+    },
+
+    /// Update the load settings of a managed module
+    Update {
+        /// module name
+        name: String,
+
+        /// how the module is loaded
+        #[arg(long, value_enum)]
+        method: Option<kmod::LoadMethod>,
+
+        /// custom load command (%s = path, %a = parameters)
+        #[arg(long, allow_hyphen_values = true)]
+        command: Option<String>,
+
+        /// module load parameters
+        #[arg(long, allow_hyphen_values = true)]
+        params: Option<String>,
+
+        /// load automatically during boot
+        #[arg(long, value_enum)]
+        boot_stage: Option<kmod::BootStage>,
+
+        /// unload and load again after saving
+        #[arg(long)]
+        load: bool,
+    },
+
+    /// Load a managed module, dependencies first
+    Load {
+        /// module name
+        name: String,
+    },
+
+    /// Unload a kernel module without deleting its file
+    Unload {
+        /// module name
+        name: String,
+    },
+
+    /// Unload and delete a managed module
+    Remove {
+        /// module name
+        name: String,
+    },
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -772,7 +862,12 @@ mod kpm_cmd {
     use clap::Subcommand;
     use std::path::PathBuf;
 
+    use crate::kpm::KpmBootStage;
+
     #[derive(Subcommand, Debug)]
+    // KPM modules expose a custom `help` command; keep clap from generating
+    // a built-in `help` subcommand that would shadow it.
+    #[command(disable_help_subcommand = true)]
     pub enum Kpm {
         /// Load a KPM module: load <path> [args]
         Load { path: PathBuf, args: Option<String> },
@@ -781,13 +876,98 @@ mod kpm_cmd {
         /// Get number of loaded modules
         Num,
         /// List loaded KPM modules
-        List,
+        List {
+            /// Emit installed modules, autostart flags and config metadata as JSON
+            #[arg(long, default_value_t = false)]
+            json: bool,
+        },
         /// Get info of a KPM module: info <name>
         Info { name: String },
+        /// List commands declared by a KPM module
+        Commands { name: String },
+        /// Show runtime help from a KPM module
+        Help { name: String },
+        /// Send control command to a KPM module and print its output: run <name> <args>
+        Run {
+            name: String,
+            args: String,
+            /// Emit machine-readable JSON: {"code":..., "output":...}
+            #[arg(long, default_value_t = false)]
+            json: bool,
+        },
         /// Send control command to a KPM module: control <name> <args>
         Control { name: String, args: String },
+        /// Install a KPM module into /data/adb/kpm and register it in the manifest
+        Install {
+            path: PathBuf,
+            /// Expected module id; must match .kpm.info name=
+            #[arg(long)]
+            id: Option<String>,
+            /// Autostart stage
+            #[arg(long, value_enum)]
+            stage: Option<KpmBootStage>,
+            /// Extra load arguments
+            #[arg(long)]
+            args: Option<String>,
+            /// Initial config file (raw text, at most 64 KiB)
+            #[arg(long)]
+            config: Option<PathBuf>,
+            /// Load the module immediately after installing
+            #[arg(long, default_value_t = false)]
+            load: bool,
+        },
+        /// Unload, remove the module file/config and drop its manifest entry
+        Uninstall { name: String },
+        /// Update autostart metadata for an installed module
+        Set {
+            name: String,
+            #[arg(long)]
+            enabled: Option<bool>,
+            #[arg(long, value_enum)]
+            stage: Option<KpmBootStage>,
+            #[arg(long)]
+            args: Option<String>,
+            #[arg(long)]
+            order: Option<i32>,
+        },
+        /// Read or update the module's raw config text
+        Config {
+            #[command(subcommand)]
+            command: KpmConfig,
+        },
+        /// Reload a module with its saved config
+        Reload { name: String },
         /// Print KPM Loader version
         Version,
+        /// Print which KPM host is active: boot, module, none or unknown
+        Host,
+    }
+
+    #[derive(Subcommand, Debug)]
+    #[command(disable_help_subcommand = true)]
+    pub enum KpmConfig {
+        /// Print the config text (or JSON with exists/size/content)
+        Get {
+            name: String,
+            #[arg(long, default_value_t = false)]
+            json: bool,
+        },
+        /// Replace the config from a file and optionally apply it
+        Set {
+            name: String,
+            #[arg(long)]
+            file: PathBuf,
+            #[arg(long, default_value_t = false)]
+            apply: bool,
+        },
+        /// Capture the module's `dump` output as its config
+        Capture {
+            name: String,
+            #[arg(long, default_value_t = false)]
+            apply: bool,
+        },
+        /// Remove the saved config (kernel copy is cleared on unload)
+        Clear { name: String },
     }
 }
 
@@ -999,6 +1179,10 @@ pub fn run() -> Result<()> {
         crate::resetprop::resetprop_main(&all_args)
     }
 
+    if arg0 == "mkbootfs" || arg0.ends_with("/mkbootfs") {
+        return crate::mkbootfs::run_standalone();
+    }
+
     let cli = Args::parse();
 
     log::info!("command: {:?}", cli.command);
@@ -1125,6 +1309,51 @@ pub fn run() -> Result<()> {
                         }
                     }
                 }
+            }
+        }
+        Commands::Kmod { command } => {
+            utils::switch_mnt_ns(1)?;
+            match command {
+                KmodCommand::List => kmod::list(),
+                KmodCommand::Install {
+                    file,
+                    name,
+                    method,
+                    command,
+                    params,
+                    boot_stage,
+                    load,
+                } => {
+                    let options = kmod::InstallOptions {
+                        name: name.as_deref(),
+                        method,
+                        command: command.as_deref().unwrap_or_default(),
+                        params: params.as_deref().unwrap_or_default(),
+                        boot_stage,
+                        load_now: load,
+                    };
+                    kmod::install(&file, &options)
+                }
+                KmodCommand::Update {
+                    name,
+                    method,
+                    command,
+                    params,
+                    boot_stage,
+                    load,
+                } => {
+                    let options = kmod::UpdateOptions {
+                        method,
+                        command: command.as_deref(),
+                        params: params.as_deref(),
+                        boot_stage,
+                        reload: load,
+                    };
+                    kmod::update(&name, &options)
+                }
+                KmodCommand::Load { name } => kmod::load(&name),
+                KmodCommand::Unload { name } => kmod::unload(&name),
+                KmodCommand::Remove { name } => kmod::remove(&name),
             }
         }
         Commands::Install {
@@ -1316,6 +1545,7 @@ pub fn run() -> Result<()> {
                 // The report in module.prop identifies the built-in; process names
                 // alone are shared with the standalone builds.
                 let monitor_running = crate::builtin_zygisk::is_monitor_active();
+                let monitor_detached = crate::builtin_zygisk::is_monitor_detached();
                 let daemon_running = crate::builtin_zygisk::is_daemon_active();
                 let zygote_injected = crate::builtin_zygisk::is_zygote_injected();
                 let fully_active = crate::builtin_zygisk::is_fully_active();
@@ -1337,6 +1567,7 @@ pub fn run() -> Result<()> {
                     serde_json::json!({
                         "enabled": enabled,
                         "monitor_running": monitor_running,
+                        "monitor_detached": monitor_detached,
                         "daemon_running": daemon_running,
                         "zygote_injected": zygote_injected,
                         "fully_active": fully_active,
@@ -1539,6 +1770,7 @@ pub fn run() -> Result<()> {
         Commands::BootRestore(boot_restore) => crate::boot_patch::restore(boot_restore),
         Commands::BootPatchV2(patch) => crate::lkm_image::patch_boot(&patch),
         Commands::BootKernel { command } => crate::boot_patch::boot_kernel(command),
+        Commands::Mkbootfs(mkbootfs) => crate::mkbootfs::run(&mkbootfs),
         Commands::Resetprop { args } => {
             let mut full_args = vec!["resetprop".to_string()];
             full_args.extend(args);
@@ -1586,160 +1818,180 @@ pub fn run() -> Result<()> {
         },
         #[cfg(target_arch = "aarch64")]
         Commands::Kpm { command } => {
-            use crate::cli::kpm_cmd::Kpm;
+            use crate::cli::kpm_cmd::{Kpm, KpmConfig};
             match command {
                 Kpm::Load { path, args } => {
                     crate::kpm::load_module(path.to_str().unwrap(), args.as_deref())
                 }
                 Kpm::Unload { name } => crate::kpm::unload_module(&name),
                 Kpm::Num => crate::kpm::num().map(|_| ()),
-                Kpm::List => crate::kpm::list(),
+                Kpm::List { json } => crate::kpm::list(json),
                 Kpm::Info { name } => crate::kpm::info(&name),
+                Kpm::Commands { name } => crate::kpm::commands(&name),
+                Kpm::Help { name } => crate::kpm::help(&name),
+                Kpm::Run { name, args, json } => crate::kpm::run(&name, args, json),
                 Kpm::Control { name, args } => {
                     let ret = crate::kpm::control(&name, args)?;
                     println!("{ret}");
                     Ok(())
                 }
+                Kpm::Install {
+                    path,
+                    id,
+                    stage,
+                    args,
+                    config,
+                    load,
+                } => {
+                    crate::kpm::install(&path, id.as_deref(), stage, args, config.as_deref(), load)
+                }
+                Kpm::Uninstall { name } => crate::kpm::uninstall(&name),
+                Kpm::Set {
+                    name,
+                    enabled,
+                    stage,
+                    args,
+                    order,
+                } => crate::kpm::set(&name, enabled, stage, args, order),
+                Kpm::Config { command } => match command {
+                    KpmConfig::Get { name, json } => crate::kpm::config_get(&name, json),
+                    KpmConfig::Set { name, file, apply } => {
+                        crate::kpm::config_set_file(&name, &file, apply)
+                    }
+                    KpmConfig::Capture { name, apply } => crate::kpm::config_capture(&name, apply),
+                    KpmConfig::Clear { name } => crate::kpm::config_clear_cmd(&name),
+                },
+                Kpm::Reload { name } => crate::kpm::reload(&name),
                 Kpm::Version => crate::kpm::version(),
+                Kpm::Host => crate::kpm::host(),
             }
         }
         #[cfg(target_arch = "aarch64")]
-        Commands::Susfs { command } => {
-            let _ = match command {
-                Susfs::Status => {
-                    println!("{}", susfs::get_susfs_status());
-                    Ok(())
-                }
-                Susfs::Version => {
-                    println!("{}", susfs::get_susfs_version());
-                    Ok(())
-                }
-                Susfs::Variant => {
-                    println!("{}", susfs::get_susfs_variant());
-                    Ok(())
-                }
-                Susfs::Implementation => {
-                    println!("{}", susfs::get_susfs_implementation());
-                    Ok(())
-                }
-                Susfs::Features => {
-                    println!("{}", susfs::get_susfs_features());
-                    Ok(())
-                }
-                Susfs::SetUname { release, version } => susfs::set_uname(&release, &version),
-                Susfs::EnableLog { enabled } => susfs::enable_log(enabled != 0),
-                Susfs::EnableAvcLogSpoofing { enabled } => {
-                    susfs::enable_avc_log_spoofing(enabled != 0)
-                }
-                Susfs::SetCmdlineOrBootconfig { path } => susfs::set_cmdline_or_bootconfig(&path),
-                Susfs::HideSusMntsForNonSuProcs { enabled } => {
-                    susfs::hide_sus_mnts_for_non_su_procs(enabled != 0)
-                }
-                Susfs::AddOpenRedirect {
-                    target,
-                    redirected,
-                    uid_scheme,
-                } => susfs::add_open_redirect(&target, &redirected, uid_scheme),
-                Susfs::SetPriorityUidFilter { packages } => {
-                    susfs::set_priority_uid_filter(&packages)
-                }
-                Susfs::SetSusPathUidFilter { packages } => {
-                    susfs::set_sus_path_uid_filter(&packages)
-                }
-                Susfs::AddSusMap { path } => susfs::add_sus_map(&path),
-                Susfs::AddSusPath { path } => susfs::add_sus_path(&path),
-                Susfs::AddSusPathLoop { path } => susfs::add_sus_path_loop(&path),
-                Susfs::AddSusKstat { path } => susfs::add_sus_kstat(&path),
-                Susfs::UpdateSusKstat { path } => susfs::update_sus_kstat(&path),
-                Susfs::UpdateSusKstatFullClone { path } => {
-                    susfs::update_sus_kstat_full_clone(&path)
-                }
-                Susfs::AddSusKstatStatically {
-                    path,
-                    ino,
-                    dev,
-                    nlink,
-                    size,
-                    atime_sec,
-                    atime_nsec,
-                    mtime_sec,
-                    mtime_nsec,
-                    ctime_sec,
-                    ctime_nsec,
-                    blocks,
-                    blksize,
-                } => susfs::add_sus_kstat_statically(
-                    &path,
-                    &ino,
-                    &dev,
-                    &nlink,
-                    &size,
-                    &atime_sec,
-                    &atime_nsec,
-                    &mtime_sec,
-                    &mtime_nsec,
-                    &ctime_sec,
-                    &ctime_nsec,
-                    &blocks,
-                    &blksize,
-                ),
-                Susfs::Module { command } => {
-                    use crate::susfs_module;
-                    match command {
-                        SusfsModuleCmd::Install => {
-                            susfs_module::install_module()?;
-                            println!("SuSFS module installed successfully");
-                        }
-                        SusfsModuleCmd::Remove => {
-                            susfs_module::remove_module()?;
-                            println!("SuSFS module removed successfully");
-                        }
-                        SusfsModuleCmd::Status => {
-                            if susfs_module::is_module_installed() {
-                                println!("installed");
-                            } else {
-                                println!("not installed");
-                            }
+        Commands::Susfs { command } => match command {
+            Susfs::Status => {
+                println!("{}", susfs::get_susfs_status());
+                Ok(())
+            }
+            Susfs::Version => {
+                println!("{}", susfs::get_susfs_version());
+                Ok(())
+            }
+            Susfs::Variant => {
+                println!("{}", susfs::get_susfs_variant());
+                Ok(())
+            }
+            Susfs::Implementation => {
+                println!("{}", susfs::get_susfs_implementation());
+                Ok(())
+            }
+            Susfs::Features => {
+                println!("{}", susfs::get_susfs_features());
+                Ok(())
+            }
+            Susfs::SetUname { release, version } => susfs::set_uname(&release, &version),
+            Susfs::EnableLog { enabled } => susfs::enable_log(enabled != 0),
+            Susfs::EnableAvcLogSpoofing { enabled } => susfs::enable_avc_log_spoofing(enabled != 0),
+            Susfs::SetCmdlineOrBootconfig { path } => susfs::set_cmdline_or_bootconfig(&path),
+            Susfs::HideSusMntsForNonSuProcs { enabled } => {
+                susfs::hide_sus_mnts_for_non_su_procs(enabled != 0)
+            }
+            Susfs::AddOpenRedirect {
+                target,
+                redirected,
+                uid_scheme,
+            } => susfs::add_open_redirect(&target, &redirected, uid_scheme),
+            Susfs::SetPriorityUidFilter { packages } => susfs::set_priority_uid_filter(&packages),
+            Susfs::SetSusPathUidFilter { packages } => susfs::set_sus_path_uid_filter(&packages),
+            Susfs::AddSusMap { path } => susfs::add_sus_map(&path),
+            Susfs::AddSusPath { path } => susfs::add_sus_path(&path),
+            Susfs::AddSusPathLoop { path } => susfs::add_sus_path_loop(&path),
+            Susfs::AddSusKstat { path } => susfs::add_sus_kstat(&path),
+            Susfs::UpdateSusKstat { path } => susfs::update_sus_kstat(&path),
+            Susfs::UpdateSusKstatFullClone { path } => susfs::update_sus_kstat_full_clone(&path),
+            Susfs::AddSusKstatStatically {
+                path,
+                ino,
+                dev,
+                nlink,
+                size,
+                atime_sec,
+                atime_nsec,
+                mtime_sec,
+                mtime_nsec,
+                ctime_sec,
+                ctime_nsec,
+                blocks,
+                blksize,
+            } => susfs::add_sus_kstat_statically(
+                &path,
+                &ino,
+                &dev,
+                &nlink,
+                &size,
+                &atime_sec,
+                &atime_nsec,
+                &mtime_sec,
+                &mtime_nsec,
+                &ctime_sec,
+                &ctime_nsec,
+                &blocks,
+                &blksize,
+            ),
+            Susfs::Module { command } => {
+                use crate::susfs_module;
+                match command {
+                    SusfsModuleCmd::Install => {
+                        susfs_module::install_module()?;
+                        println!("SuSFS module installed successfully");
+                    }
+                    SusfsModuleCmd::Remove => {
+                        susfs_module::remove_module()?;
+                        println!("SuSFS module removed successfully");
+                    }
+                    SusfsModuleCmd::Status => {
+                        if susfs_module::is_module_installed() {
+                            println!("installed");
+                        } else {
+                            println!("not installed");
                         }
                     }
-                    Ok(())
                 }
-                Susfs::Config { command } => {
-                    use crate::susfs_config;
-                    match command {
-                        SusfsConfigCmd::Get { key } => {
-                            println!("{}", susfs_config::get(&key)?);
-                        }
-                        SusfsConfigCmd::Set { key, value } => {
-                            susfs_config::set(&key, &value)?;
-                            println!("ok");
-                        }
-                        SusfsConfigCmd::Remove { key } => {
-                            susfs_config::remove(&key)?;
-                            println!("ok");
-                        }
-                        SusfsConfigCmd::Clear => {
-                            susfs_config::clear()?;
-                            println!("ok");
-                        }
-                        SusfsConfigCmd::Reset => {
-                            susfs_config::reset_to_defaults()?;
-                            println!("ok");
-                        }
-                        SusfsConfigCmd::List { json } => {
-                            let output = if json {
-                                serde_json::to_string(&susfs_config::store::load_config()?)?
-                            } else {
-                                susfs_config::export_json()?
-                            };
-                            println!("{output}");
-                        }
+                Ok(())
+            }
+            Susfs::Config { command } => {
+                use crate::susfs_config;
+                match command {
+                    SusfsConfigCmd::Get { key } => {
+                        println!("{}", susfs_config::get(&key)?);
                     }
-                    Ok(())
+                    SusfsConfigCmd::Set { key, value } => {
+                        susfs_config::set(&key, &value)?;
+                        println!("ok");
+                    }
+                    SusfsConfigCmd::Remove { key } => {
+                        susfs_config::remove(&key)?;
+                        println!("ok");
+                    }
+                    SusfsConfigCmd::Clear => {
+                        susfs_config::clear()?;
+                        println!("ok");
+                    }
+                    SusfsConfigCmd::Reset => {
+                        susfs_config::reset_to_defaults()?;
+                        println!("ok");
+                    }
+                    SusfsConfigCmd::List { json } => {
+                        let output = if json {
+                            serde_json::to_string(&susfs_config::store::load_config()?)?
+                        } else {
+                            susfs_config::export_json()?
+                        };
+                        println!("{output}");
+                    }
                 }
-            };
-            Ok(())
-        }
+                Ok(())
+            }
+        },
     };
 
     if let Err(e) = &result {

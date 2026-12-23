@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.screen.settings.tools.SpoofCpuParams
 import com.sukisu.nova.ui.screen.settings.tools.spoofCpuPresetList
@@ -51,10 +53,12 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
@@ -75,13 +79,13 @@ internal fun CpuSpoofMiuix(s: CpuSpoofState, a: CpuSpoofActions) {
                     title = customText(CustomTextKey.EXTENSION_CPU_SPOOF),
                     color = barColor,
                     navigationIcon = {
-                        IconButton(onClick = a.onBack) {
+                        GlassIconButton(onClick = a.onBack) {
                             val layoutDirection = LocalLayoutDirection.current
                             Icon(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )
@@ -195,15 +199,15 @@ private fun CpuSpoofParamsSectionMiuix(s: CpuSpoofState, a: CpuSpoofActions) {
             enabled = enabled,
         )
 
+        val midrFieldState = rememberControlledTextFieldState(midr) {
+            midr = it
+            selectedPreset = "custom"
+        }
         TextField(
-            value = midr,
-            onValueChange = {
-                midr = it
-                selectedPreset = "custom"
-            },
+            state = midrFieldState,
             label = stringResource(R.string.spoof_cpu_field_midr),
             useLabelAsPlaceholder = true,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             enabled = enabled,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -269,30 +273,30 @@ private fun CpuSpoofParamsSectionMiuix(s: CpuSpoofState, a: CpuSpoofActions) {
         )
 
         if (advancedExpanded) {
+            val bogomipsFieldState = rememberControlledTextFieldState(bogomips) { bogomips = it }
             TextField(
-                value = bogomips,
-                onValueChange = { bogomips = it },
+                state = bogomipsFieldState,
                 label = stringResource(R.string.spoof_cpu_field_bogomips),
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val hwcapFieldState = rememberControlledTextFieldState(hwcap) { hwcap = it }
             TextField(
-                value = hwcap,
-                onValueChange = { hwcap = it },
+                state = hwcapFieldState,
                 label = stringResource(R.string.spoof_cpu_field_hwcap),
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val hwcap2FieldState = rememberControlledTextFieldState(hwcap2) { hwcap2 = it }
             TextField(
-                value = hwcap2,
-                onValueChange = { hwcap2 = it },
+                state = hwcap2FieldState,
                 label = stringResource(R.string.spoof_cpu_field_hwcap2),
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = enabled,
                 modifier = Modifier.fillMaxWidth(),
             )

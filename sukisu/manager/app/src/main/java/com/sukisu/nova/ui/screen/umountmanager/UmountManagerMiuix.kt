@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.component.statustag.StatusTag
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
@@ -40,12 +41,14 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -70,22 +73,22 @@ fun UmountManagerMiuix(
                     title = customText(CustomTextKey.PAGE_UMOUNT),
                     color = barColor,
                     navigationIcon = {
-                        IconButton(onClick = actions.onBack) {
+                        GlassIconButton(onClick = actions.onBack) {
                             val layoutDirection = LocalLayoutDirection.current
                             Icon(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground
                             )
                         }
                     },
                     actions = {
-                        IconButton(onClick = actions.onRefresh) {
+                        GlassIconButton(onClick = actions.onRefresh) {
                             Icon(
-                                imageVector = MiuixIcons.Refresh,
+                                imageVector = MiuixIcons.Symbol.Refresh.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground
                             )
@@ -239,7 +242,7 @@ private fun UmountPathCardMiuix(
 
             IconButton(onClick = onDelete) {
                 Icon(
-                    imageVector = MiuixIcons.Delete,
+                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                     contentDescription = null,
                     tint = colorScheme.primary
                 )
@@ -266,9 +269,10 @@ private fun AddUmountPathDialogMiuix(
         },
         content = {
             Column {
+                val pathFieldState = rememberControlledTextFieldState(path) { path = it }
+                val flagsFieldState = rememberControlledTextFieldState(flags) { flags = it }
                 TextField(
-                    value = path,
-                    onValueChange = { path = it },
+                    state = pathFieldState,
                     label = stringResource(R.string.mount_path),
                     modifier = Modifier.fillMaxWidth(),
                     useLabelAsPlaceholder = true
@@ -277,8 +281,7 @@ private fun AddUmountPathDialogMiuix(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 TextField(
-                    value = flags,
-                    onValueChange = { flags = it },
+                    state = flagsFieldState,
                     label = stringResource(R.string.umount_flags),
                     modifier = Modifier.fillMaxWidth(),
                     useLabelAsPlaceholder = true

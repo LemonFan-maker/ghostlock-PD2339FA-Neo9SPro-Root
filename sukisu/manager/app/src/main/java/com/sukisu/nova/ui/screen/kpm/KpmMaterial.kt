@@ -1,16 +1,58 @@
 package com.sukisu.nova.ui.screen.kpm
 
 import android.content.Context
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallExtendedFloatingActionButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -31,15 +73,17 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sukisu.nova.R
-import com.sukisu.nova.ui.util.CustomTextKey
-import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.data.model.KpmModule
 import com.sukisu.nova.ui.component.ConfigResults
 import com.sukisu.nova.ui.component.material.ExpressiveScaffold
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import com.sukisu.nova.ui.component.material.TonalCard
 import com.sukisu.nova.ui.component.material.TopBarBackButton
 import com.sukisu.nova.ui.component.material.expressiveTopAppBarColors
 import com.sukisu.nova.ui.navigation3.LocalNavigator
 import com.sukisu.nova.ui.theme.backgroundAwareColor
+import com.sukisu.nova.ui.util.CustomTextKey
+import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.viewmodel.KpmViewModel
 
 @Composable
@@ -136,7 +180,7 @@ fun KpmMaterial(viewModel: KpmViewModel, actions: KpmActions, bottomInnerPadding
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(stringResource(R.string.kpm_modules_title), style = MaterialTheme.typography.titleLarge)
-                                Text(if (state.hasLoaded) stringResource(R.string.kpm_loaded_count, state.moduleList.size)
+                                Text(if (state.hasLoaded) stringResource(R.string.kpm_loaded_count, state.moduleList.count { it.loaded }, state.moduleList.size)
                                     else stringResource(R.string.kpm_overview_description), style = MaterialTheme.typography.bodyMedium)
                             }
                         }
@@ -221,7 +265,7 @@ fun KpmMaterial(viewModel: KpmViewModel, actions: KpmActions, bottomInnerPadding
 }
 
 @Composable
-private fun KpmMaterialModule(module: KpmViewModel.ModuleInfo, busy: Boolean, actions: KpmActions, modifier: Modifier) {
+private fun KpmMaterialModule(module: KpmModule, busy: Boolean, actions: KpmActions, modifier: Modifier) {
     TonalCard(modifier = modifier.fillMaxWidth(), shape = MaterialTheme.shapes.extraLarge) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -232,6 +276,14 @@ private fun KpmMaterialModule(module: KpmViewModel.ModuleInfo, busy: Boolean, ac
                     Text(module.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     val metadata = listOf(module.version, module.author).filter { it.isNotBlank() }.joinToString(" · ")
                     if (metadata.isNotBlank()) Text(metadata, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val status = listOfNotNull(
+                        stringResource(R.string.kpm_status_loaded).takeIf { module.loaded },
+                        stringResource(R.string.kpm_status_not_installed).takeIf { !module.installed },
+                        stringResource(R.string.kpm_status_autostart).takeIf { module.enabled },
+                    ).joinToString(" · ")
+                    if (status.isNotBlank()) {
+                        Text(status, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
             if (module.description.isNotBlank()) Text(module.description, maxLines = 4, overflow = TextOverflow.Ellipsis,
@@ -248,6 +300,11 @@ private fun KpmMaterialModule(module: KpmViewModel.ModuleInfo, busy: Boolean, ac
             }
             // A flow layout keeps translated actions usable with large fonts and narrow windows.
             FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { actions.onOpenDetail(module.id) }, enabled = !busy) {
+                    Icon(Icons.Rounded.Settings, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.kpm_config))
+                }
                 if (module.hasAction) FilledTonalButton(onClick = { actions.onShowInputDialog(module.id) }, enabled = !busy) {
                     Icon(Icons.Rounded.Terminal, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -266,48 +323,6 @@ private fun KpmMaterialModule(module: KpmViewModel.ModuleInfo, busy: Boolean, ac
 
 @Composable
 private fun KpmMaterialDialogs(state: KpmUiState, actions: KpmActions) {
-    if (state.showInstallModeDialog) AlertDialog(
-        onDismissRequest = actions.onDismissInstallDialog,
-        icon = { Icon(Icons.Rounded.Extension, null) },
-        title = { Text(stringResource(R.string.kpm_install_mode)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(state.tempModuleName.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.kpm_load_description))
-                FilledTonalButton(onClick = { actions.onConfirmInstall(false) }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.kpm_install_mode_load))
-                }
-                Text(stringResource(R.string.kpm_embed_description))
-                Button(onClick = { actions.onConfirmInstall(true) }, enabled = !state.isBusy, modifier = Modifier.fillMaxWidth()) {
-                    Text(stringResource(R.string.kpm_install_mode_embed))
-                }
-                if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = actions.onDismissInstallDialog, enabled = !state.isBusy) { Text(stringResource(R.string.cancel)) } }
-    )
-    val input = state.inputDialogState
-    if (input.visible) {
-        // Keep IME composition local; commit to the ViewModel only when executing.
-        var args by rememberSaveable(input.moduleId) { mutableStateOf(input.args) }
-        AlertDialog(
-            onDismissRequest = actions.onHideInputDialog,
-            title = { Text(stringResource(R.string.kpm_control)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(input.moduleId.orEmpty(), style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(value = args, onValueChange = { args = it }, enabled = !state.isBusy,
-                        label = { Text(stringResource(R.string.kpm_args)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    if (state.isBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                Button(enabled = !state.isBusy, onClick = { actions.onInputArgsChange(args); actions.onExecuteControl() }) {
-                    Text(stringResource(R.string.confirm))
-                }
-            },
-            dismissButton = { TextButton(onClick = actions.onHideInputDialog, enabled = !state.isBusy) { Text(stringResource(R.string.cancel)) } }
-        )
-    }
+    KpmInstallModeDialog(state, actions)
+    KpmMaterialControlDialog(state.inputDialogState, state.isBusy, actions)
 }

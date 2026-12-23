@@ -3,26 +3,21 @@ package com.sukisu.nova.ui.screen.modulerepo
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,23 +26,28 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.InstallMobile
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Button
@@ -59,19 +59,18 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
-import androidx.compose.material3.rememberTopAppBarState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -82,48 +81,51 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
-import com.sukisu.nova.ui.util.customText
-import com.sukisu.nova.ui.util.CustomTextKey
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
-import com.sukisu.nova.R
 import com.sukisu.nova.data.model.RepoModule
 import com.sukisu.nova.data.model.RepoRelease
-import com.sukisu.nova.ui.component.ScrollToTopOnChange
+import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.dialog.ConfirmDialogHandle
 import com.sukisu.nova.ui.component.dialog.rememberConfirmDialog
-import com.sukisu.nova.ui.component.markdown.GithubMarkdown
+import com.sukisu.nova.ui.component.markdown.LazyDocumentColumn
+import com.sukisu.nova.ui.component.markdown.NativeDocumentContent
+import com.sukisu.nova.ui.component.markdown.rememberNativeDocument
 import com.sukisu.nova.ui.component.material.ExpressiveScaffold
 import com.sukisu.nova.ui.component.material.ExpressiveTabRow
+import com.sukisu.nova.ui.component.material.expressiveTopAppBarColors
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import com.sukisu.nova.ui.component.material.SearchAppBar
 import com.sukisu.nova.ui.component.material.SegmentedColumn
 import com.sukisu.nova.ui.component.material.SegmentedItemContainer
 import com.sukisu.nova.ui.component.material.SegmentedListItem
 import com.sukisu.nova.ui.component.material.TonalCard
 import com.sukisu.nova.ui.component.material.TopBarBackButton
-import com.sukisu.nova.ui.component.material.expressiveTopAppBarColors
+import com.sukisu.nova.ui.component.ScrollToTopOnChange
 import com.sukisu.nova.ui.component.statustag.StatusTag
 import com.sukisu.nova.ui.screen.module.ExpandableDescriptionText
 import com.sukisu.nova.ui.screen.scriptrun.lastRunText
 import com.sukisu.nova.ui.theme.LocalModuleDescriptionMaxLines
+import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.isDownloadAvailable
 import com.sukisu.nova.ui.util.rememberContentReady
-import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 import java.text.NumberFormat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.utils.PagerNavigationSpringSpec
 
 @SuppressLint("LocalContextGetResourceValueCall")
 @Composable
@@ -136,6 +138,7 @@ fun ModuleRepoScreenMaterial(
     val searchListState = rememberLazyListState()
     val refreshTick = remember { mutableIntStateOf(0) }
     val pullToRefreshState = rememberPullToRefreshState()
+    val iconLoader = rememberRepoIconLoader()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(rememberTopAppBarState())
     val snackbarHostState = remember { SnackbarHostState() }
@@ -205,6 +208,7 @@ fun ModuleRepoScreenMaterial(
                         state.searchStatus.searchText,
                     ) { latestSearchResults.value }
                     RepoModuleList(
+                        iconLoader = iconLoader,
                         modules = state.searchResults,
                         installedVersions = state.installedVersions,
                         listState = searchListState,
@@ -275,6 +279,7 @@ fun ModuleRepoScreenMaterial(
                 },
             ) {
                 RepoModuleList(
+                    iconLoader = iconLoader,
                     modules = state.modules,
                     installedVersions = state.installedVersions,
                     stale = state.stale,
@@ -338,6 +343,7 @@ private fun RepoBadges(
 
 @Composable
 private fun RepoModuleList(
+    iconLoader: RepoIconLoader,
     modules: List<RepoModule>,
     installedVersions: Map<String, Long>,
     listState: LazyListState,
@@ -383,7 +389,7 @@ private fun RepoModuleList(
                 ) {
                     if (module.moduleName.isNotEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            RepoModuleIcon(module.iconUrl, Modifier.padding(end = 8.dp))
+                            RepoModuleIcon(iconLoader, module.iconUrl, Modifier.padding(end = 8.dp))
                             Text(
                                 text = module.moduleName,
                                 style = MaterialTheme.typography.titleMedium,
@@ -643,10 +649,12 @@ private fun ReadmePage(
     scrollBehavior: TopAppBarScrollBehavior
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    val isReady = rememberContentReady()
     val detail = state.detail
 
-    LazyColumn(
+    LazyDocumentColumn(
+        content = if (state.notInIndex) null else detail?.readmeHtml,
+        baseUrl = detail?.readmeBaseUrl,
+        state = rememberLazyListState(),
         modifier = Modifier
             .fillMaxSize()
             .nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -656,67 +664,26 @@ private fun ReadmePage(
             end = innerPadding.calculateEndPadding(layoutDirection),
             bottom = innerPadding.calculateBottomPadding(),
         ),
+        notice = if (detail?.fromCache == true) {
+            { CachedDetailNotice(Modifier.padding(horizontal = 20.dp)) }
+        } else null,
     ) {
-        if (detail?.fromCache == true) {
-            item(key = "__notice_cached", contentType = "notice") {
-                CachedDetailNotice(Modifier.padding(horizontal = 20.dp))
-            }
-        }
-        item {
-            if (!detailStatus(state, onRetry) || detail == null) return@item
-            val readmeHtml = detail.readmeHtml
-            if (readmeHtml != null) {
-                var loaded by remember(readmeHtml) { mutableStateOf(false) }
-                val alpha by animateFloatAsState(
-                    targetValue = if (loaded) 1f else 0f,
-                    animationSpec = tween(durationMillis = 300),
-                    label = "ReadmeAlpha",
-                )
-                Box {
-                    if (isReady) {
-                        Box(modifier = Modifier.graphicsLayer { this.alpha = alpha }) {
-                            GithubMarkdown(
-                                content = readmeHtml,
-                                onLoadingChange = { loaded = !it },
-                                containerColor = MaterialTheme.colorScheme.surface,
-                                restrictedBaseUrl = detail.readmeBaseUrl,
-                            )
-                        }
-                    }
-                    AnimatedVisibility(
-                        visible = !loaded,
-                        enter = EnterTransition.None,
-                        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
-                    ) {
-                        Box(
-                            modifier = Modifier.fillParentMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator()
-                        }
-                    }
-                }
-                return@item
-            }
-            Box(
-                modifier = Modifier.fillParentMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
-                if (detail.readmeFailed) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.module_repo_readme_failed),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(onClick = onRetry) { Text(stringResource(R.string.network_retry)) }
-                    }
-                } else {
+        if (!detailStatus(state, onRetry) || detail == null) return@LazyDocumentColumn
+        Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+            when {
+                detail.readmeHtml != null -> LoadingIndicator()
+                detail.readmeFailed -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        text = stringResource(R.string.module_repo_no_readme),
+                        text = stringResource(R.string.module_repo_readme_failed),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Button(onClick = onRetry) { Text(stringResource(R.string.network_retry)) }
                 }
+                else -> Text(
+                    text = stringResource(R.string.module_repo_no_readme),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -764,6 +731,7 @@ fun ReleasesPage(
             key = { "release_${it.tag}" },
             contentType = { "release" }
         ) { rel ->
+            val changelog = rememberNativeDocument(rel.changelogHtml)
             SegmentedColumn(
                 modifier = Modifier.fillMaxWidth(),
                 content = buildList<@Composable () -> Unit> {
@@ -780,48 +748,14 @@ fun ReleasesPage(
                                 },
                         )
                     }
-                    rel.changelogHtml?.let { changelog ->
+                    if (changelog != null) {
                         add {
                             SegmentedItemContainer {
-                                val descReady = rememberContentReady()
-                                var descLoaded by remember(changelog) { mutableStateOf(false) }
-                                val descAlpha by animateFloatAsState(
-                                    targetValue = if (descLoaded) 1f else 0f,
-                                    animationSpec = tween(durationMillis = 300),
-                                    label = "ReleaseDescAlpha",
+                                NativeDocumentContent(
+                                    document = changelog,
+                                    baseUrl = detail.readmeBaseUrl,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                                 )
-                                val descPlaceholderAlpha by animateFloatAsState(
-                                    targetValue = if (descLoaded) 0f else 1f,
-                                    animationSpec = tween(durationMillis = 150),
-                                    label = "ReleaseDescPlaceholderAlpha",
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                                        .animateContentSize(animationSpec = tween(durationMillis = 300)),
-                                ) {
-                                    if (descReady) {
-                                        Box(modifier = Modifier.graphicsLayer { this.alpha = descAlpha }) {
-                                            GithubMarkdown(
-                                                content = changelog,
-                                                onLoadingChange = { descLoaded = !it },
-                                                restrictedBaseUrl = detail.readmeBaseUrl,
-                                            )
-                                        }
-                                    }
-                                    if (descPlaceholderAlpha > 0f) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(72.dp)
-                                                .graphicsLayer { this.alpha = descPlaceholderAlpha },
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            LoadingIndicator()
-                                        }
-                                    }
-                                }
                             }
                         }
                     }

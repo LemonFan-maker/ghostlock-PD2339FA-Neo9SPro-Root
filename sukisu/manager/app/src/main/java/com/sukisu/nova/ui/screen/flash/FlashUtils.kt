@@ -33,8 +33,12 @@ import com.sukisu.nova.data.repository.isAutoDeleteModuleZipEnabled
 import com.sukisu.nova.ui.util.FlashResult
 import com.sukisu.nova.ui.util.LkmSelection
 import com.sukisu.nova.ui.util.downloadBoot
+import com.sukisu.nova.ksuApp
+import com.sukisu.nova.ui.navigation3.deleteExternalZipCache
 import com.sukisu.nova.ui.util.flashModule
 import com.sukisu.nova.ui.util.installBoot
+import com.sukisu.nova.ui.util.installKpmKernelModule
+import com.sukisu.nova.ui.util.removeKpmKernelModule
 import com.sukisu.nova.ui.util.patchKpmBoot
 import com.sukisu.nova.ui.util.restoreBoot
 import com.sukisu.nova.ui.util.uninstallPermanently
@@ -108,7 +112,23 @@ sealed class FlashIt : Parcelable {
     data class PatchKpmBoot(val boot: Uri? = null, val undo: Boolean = false) : FlashIt()
 
     @Parcelize
-    data class FlashModules(val uris: List<Uri>) : FlashIt()
+    data class InstallKpmModule(
+        val module: Uri? = null,
+        val persist: Boolean = true,
+    ) : FlashIt()
+
+    @Parcelize
+    data object RemoveKpmModule : FlashIt()
+
+    @Parcelize
+    data class FlashModules(
+        val uris: List<Uri>,
+        val fromExternalIntent: Boolean = false,
+    ) : FlashIt()
+
+    /** Runs [steps] in order and stops at the first failure. */
+    @Parcelize
+    data class Sequence(val steps: List<FlashIt>) : FlashIt()
 
     @Parcelize
     data object FlashRestore : FlashIt()
@@ -124,15 +144,19 @@ fun flashModulesSequentially(
     deleteInstalledZips: Boolean = false,
 ): FlashResult {
     var needsReboot = false
-    for (uri in uris) {
-        flashModule(uri, onStdout, onStderr, deleteSourceOnSuccess = deleteInstalledZips).apply {
-            needsReboot = needsReboot || showReboot
-            if (code != 0) {
-                return FlashResult(code, err, needsReboot)
+    try {
+        for (uri in uris) {
+            flashModule(uri, onStdout, onStderr, deleteSourceOnSuccess = deleteInstalledZips).apply {
+                needsReboot = needsReboot || showReboot
+                if (code != 0) {
+                    return FlashResult(code, err, needsReboot)
+                }
             }
         }
+        return FlashResult(0, "", needsReboot)
+    } finally {
+        uris.forEach { deleteExternalZipCache(ksuApp, it) }
     }
-    return FlashResult(0, "", needsReboot)
 }
 
 fun flashIt(
@@ -181,11 +205,25 @@ fun flashIt(
                 uris = flashIt.uris,
                 onStdout = onStdout,
                 onStderr = onStderr,
-                deleteInstalledZips = isAutoDeleteModuleZipEnabled(),
+                deleteInstalledZips = isAutoDeleteModuleZipEnabled() && !flashIt.fromExternalIntent,
             )
         }
 
         is FlashIt.PatchKpmBoot -> patchKpmBoot(flashIt.boot, onStdout, onStderr, undo = flashIt.undo)
+        is FlashIt.InstallKpmModule ->
+            installKpmKernelModule(flashIt.module, flashIt.persist, onStdout, onStderr)
+        is FlashIt.Sequence -> {
+            var needsReboot = false
+            for (step in flashIt.steps) {
+                val result = flashIt(step, onStdout, onStderr)
+                needsReboot = needsReboot || result.showReboot
+                if (result.code != 0) {
+                    return FlashResult(result.code, result.err, needsReboot, result.outputFile)
+                }
+            }
+            FlashResult(0, "", needsReboot)
+        }
+        FlashIt.RemoveKpmModule -> removeKpmKernelModule(onStdout, onStderr)
         FlashIt.FlashRestore -> restoreBoot(onStdout, onStderr)
         FlashIt.FlashUninstall -> uninstallPermanently(onStdout, onStderr)
     }
@@ -199,12 +237,15 @@ fun FlashEffect(
     onTextUpdate: (String) -> Unit,
     onShowRebootChange: (Boolean) -> Unit,
     onFlashingStatusChange: (FlashingStatus) -> Unit,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    hasStarted: Boolean = false,
+    onFlashStarted: () -> Unit = {},
 ) {
     LaunchedEffect(enabled) {
-        if (!enabled || text.isNotEmpty()) {
+        if (!enabled || hasStarted || text.isNotEmpty()) {
             return@LaunchedEffect
         }
+        onFlashStarted()
         var currentText = text
         val mainHandler = Handler(Looper.getMainLooper())
         withContext(Dispatchers.IO) {
@@ -218,9 +259,13 @@ fun FlashEffect(
                 mainHandler.post {
                     onTextUpdate(currentText)
                 }
-                logContent.append(it).append("\n")
+                synchronized(logContent) {
+                    logContent.append(it).append("\n")
+                }
             }, onStderr = {
-                logContent.append(it).append("\n")
+                synchronized(logContent) {
+                    logContent.append(it).append("\n")
+                }
             }).apply {
                 if (code != 0) {
                     currentText += "Error code: $code.\n $err Please save and check the log.\n"
@@ -246,18 +291,29 @@ fun FlashEffect(
 fun saveLog(
     logContent: StringBuilder,
     scope: CoroutineScope,
+    fallbackText: String = "",
     showMessage: (String) -> Unit
 ): () -> Unit {
     return {
         scope.launch {
-            val format = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.getDefault())
-            val date = format.format(Date())
-            val file = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                "SukiSU_Nova_install_log_${date}.log"
+            val content = synchronized(logContent) {
+                if (logContent.isNotEmpty()) logContent.toString() else fallbackText
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val format = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.getDefault())
+                    val date = format.format(Date())
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    dir.mkdirs()
+                    val file = File(dir, "SukiSU_Nova_install_log_${date}.log")
+                    file.writeText(content)
+                    file.absolutePath
+                }
+            }
+            result.fold(
+                onSuccess = { path -> showMessage("Log saved to $path") },
+                onFailure = { e -> showMessage("Failed to save log: ${e.message ?: e.javaClass.simpleName}") }
             )
-            file.writeText(logContent.toString())
-            showMessage("Log saved to ${file.absolutePath}")
         }
     }
 }
@@ -265,18 +321,26 @@ fun saveLog(
 private const val JAILBREAK_WARNING_COUNTDOWN = 10
 
 @Composable
+internal fun rememberJailbreakWarningCountdown(show: Boolean): Int {
+    var countdown by remember { mutableIntStateOf(JAILBREAK_WARNING_COUNTDOWN) }
+    LaunchedEffect(show) {
+        if (show) {
+            countdown = JAILBREAK_WARNING_COUNTDOWN
+            while (countdown > 0) {
+                delay(1000.milliseconds)
+                countdown--
+            }
+        }
+    }
+    return countdown
+}
+
+@Composable
 fun JailbreakFlashWarningDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var countdown by remember { mutableIntStateOf(JAILBREAK_WARNING_COUNTDOWN) }
-
-    LaunchedEffect(Unit) {
-        while (countdown > 0) {
-            delay(1000.milliseconds)
-            countdown--
-        }
-    }
+    val countdown = rememberJailbreakWarningCountdown(show = true)
 
     AlertDialog(
         onDismissRequest = onDismiss,

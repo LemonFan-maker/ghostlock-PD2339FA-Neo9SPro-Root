@@ -7,21 +7,28 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import com.sukisu.nova.ui.theme.LocalAppBackgroundBackdrop
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalCardBackgroundAlpha
+import com.sukisu.nova.ui.theme.LocalDynamicWallpaperFrameBackdrop
 import com.sukisu.nova.ui.theme.LocalEnableProgressiveBlur
+import com.sukisu.nova.ui.theme.LocalTopBarBandProgress
+import com.sukisu.nova.ui.util.BarBlurRadius
 import com.sukisu.nova.ui.util.OpaqueBarTintAlpha
 import com.sukisu.nova.ui.util.rememberProgressiveBarBlurModifier
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 /**
  * The backdrop treatment behind a transparent top bar.
  *
  * With [LocalEnableProgressiveBlur] on, the bar draws a progressive blur band that is strongest
- * at the screen edge. [blurBackdrop] is the page capture supplied by the Material scaffold; the
- * Miuix shell passes nothing because its top bar already draws the band inside `BlurredBar`.
+ * at the screen edge; the band follows [LocalTopBarBandProgress] so it fades in while the page
+ * scrolls under the bar and fades out again at the top. [blurBackdrop] is the page capture
+ * supplied by the Material scaffold; the Miuix shell passes nothing because its top bar already
+ * draws the band inside `BlurredBar`.
  *
  * Otherwise this is a soft scrim while a custom background is active. It keeps the bar and its
  * icons readable without hiding the background image, and it works the same way in both shells.
@@ -33,24 +40,36 @@ fun TopBarVeil(
     content: @Composable () -> Unit,
 ) {
     val hasCustomBackground = LocalBackgroundImagePath.current.isNotEmpty()
-    val progressiveBlur = LocalEnableProgressiveBlur.current && isRuntimeShaderSupported()
-    // Keep a single Box across modes so enabling the setting does not recreate the top bar's
-    // composition (and its scroll state) while the switch is being flipped.
-    val modifier = when {
-        progressiveBlur && blurBackdrop != null -> rememberProgressiveBarBlurModifier(
+    // The band follows the progressive blur switch instead of being forced on, so the switch
+    // stays meaningful everywhere.
+    val blurActive = LocalEnableProgressiveBlur.current && isRuntimeShaderSupported()
+    val tintAlpha = if (hasCustomBackground) LocalCardBackgroundAlpha.current else OpaqueBarTintAlpha
+    // The large bars publish their collapse progress; reading it in the layer phase keeps the
+    // band fading per frame without recomposing the bar. Pinned bars never publish, so they keep
+    // the band fully visible.
+    val bandProgress = LocalTopBarBandProgress.current
+    // A custom background needs some wallpaper layer to make the band sampleable. When it is
+    // missing (for example no static capture and no dynamic frame yet), fall back to the scrim
+    // instead of leaving the bar transparent.
+    val wallpaperSampleable = LocalAppBackgroundBackdrop.current != null ||
+        LocalDynamicWallpaperFrameBackdrop.current != null ||
+        !hasCustomBackground
+    val bandDrawn = blurActive && blurBackdrop != null && wallpaperSampleable
+    val bandModifier = if (bandDrawn) {
+        rememberProgressiveBarBlurModifier(
             backdrop = blurBackdrop,
             gradient = ProgressiveBlur.Top,
             tint = color,
-            tintAlpha = if (hasCustomBackground) {
-                LocalCardBackgroundAlpha.current
-            } else {
-                OpaqueBarTintAlpha
-            },
+            tintAlpha = tintAlpha,
+            blurRadius = BarBlurRadius,
         )
-
-        progressiveBlur -> Modifier
-
-        hasCustomBackground -> Modifier
+    } else {
+        Modifier
+    }
+    // Keep a single Box across modes so enabling the setting does not recreate the top bar's
+    // composition (and its scroll state) while the switch is being flipped.
+    val scrimModifier = if (hasCustomBackground && !bandDrawn) {
+        Modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
@@ -59,10 +78,21 @@ fun TopBarVeil(
                     1f to color.copy(alpha = 0f),
                 )
             )
-
-        else -> Modifier
+    } else {
+        Modifier
     }
-    Box(modifier = modifier) {
+    Box(modifier = scrimModifier) {
+        // Draw the band in its own full-size layer so the fade only affects the frost, never the
+        // bar content on top of it.
+        if (bandDrawn) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    // The layer must wrap the blur modifier (outermost) for the alpha to apply.
+                    .graphicsLayer { alpha = bandProgress.fraction.coerceIn(0f, 1f) }
+                    .then(bandModifier),
+            )
+        }
         content()
     }
 }

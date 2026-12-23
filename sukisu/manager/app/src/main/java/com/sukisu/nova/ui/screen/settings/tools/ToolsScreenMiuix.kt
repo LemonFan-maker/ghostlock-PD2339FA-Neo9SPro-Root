@@ -38,10 +38,12 @@ import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -68,13 +70,13 @@ fun ToolsMiuix(
                     title = customText(CustomTextKey.PAGE_TOOLS),
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
-                        IconButton(onClick = actions.onBack) {
+                        GlassIconButton(onClick = actions.onBack) {
                             val layoutDirection = LocalLayoutDirection.current
                             Icon(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null
                             )
                         }
@@ -102,10 +104,6 @@ fun ToolsMiuix(
                         selinuxEnforcing = state.selinuxEnforcing,
                         selinuxLoading = state.selinuxLoading,
                         onSelinuxToggle = actions.onSelinuxToggle
-                    )
-
-                    KernelModulesSectionMiuix(
-                        onOpen = actions.onOpenKernelModules
                     )
 
                     AllowlistBackupSectionMiuix(
@@ -144,32 +142,6 @@ private fun SelinuxToggleSectionMiuix(
             checked = selinuxEnforcing,
             enabled = !selinuxLoading,
             onCheckedChange = onSelinuxToggle
-        )
-    }
-}
-
-@Composable
-private fun KernelModulesSectionMiuix(
-    onOpen: () -> Unit,
-) {
-    AppCard(
-        modifier = Modifier
-            .padding(top = 12.dp)
-            .fillMaxWidth(),
-    ) {
-        val title = customText(CustomTextKey.PAGE_KERNEL_MODULES)
-        ArrowPreference(
-            title = title,
-            summary = stringResource(R.string.tools_kernel_modules_summary),
-            startAction = {
-                Icon(
-                    imageVector = Icons.Rounded.Memory,
-                    modifier = Modifier.padding(end = 6.dp),
-                    contentDescription = title,
-                    tint = colorScheme.onBackground
-                )
-            },
-            onClick = onOpen
         )
     }
 }

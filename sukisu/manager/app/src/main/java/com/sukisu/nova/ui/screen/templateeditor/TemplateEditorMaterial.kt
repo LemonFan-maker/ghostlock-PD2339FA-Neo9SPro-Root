@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -124,7 +125,6 @@ fun TemplateEditorScreenMaterial(
             )
 
             RootProfileConfig(
-                fixedName = true,
                 enabled = !state.readOnly,
                 profile = toNativeProfile(state.template),
                 onProfileChange = actions.onProfileChange,
@@ -157,9 +157,11 @@ private fun TemplateEditorListItem(
             { Text(errorHint, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
         } else null,
         isError = isError,
-        singleLine = !multiline,
-        minLines = 1,
-        maxLines = if (multiline) 100 else 1,
+        lineLimits = if (multiline) {
+            TextFieldLineLimits.MultiLine(maxHeightInLines = 100)
+        } else {
+            TextFieldLineLimits.SingleLine
+        },
         readOnly = readOnly
     )
 }

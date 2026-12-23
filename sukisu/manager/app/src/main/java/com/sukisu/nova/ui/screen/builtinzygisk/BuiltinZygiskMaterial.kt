@@ -1,5 +1,7 @@
 package com.sukisu.nova.ui.screen.builtinzygisk
 
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -119,7 +121,12 @@ internal fun BuiltinZygiskMaterial(
                                     title = stringResource(R.string.builtin_zygisk_monitor_status),
                                     summary = status.monitor?.label
                                         ?: stringResource(R.string.builtin_zygisk_status_stopped),
-                                    ok = status.monitorRunning
+                                    ok = status.monitorRunning,
+                                    statusText = when {
+                                        !status.monitorRunning -> stringResource(R.string.builtin_zygisk_status_stopped)
+                                        status.monitorDetached -> stringResource(R.string.builtin_zygisk_status_detached)
+                                        else -> stringResource(R.string.builtin_zygisk_status_running)
+                                    }
                                 )
                             }
 
@@ -333,10 +340,18 @@ internal fun BuiltinZygiskMaterial(
                             },
                             {
                                 SegmentedSwitchItem(
-                                    title = stringResource(R.string.builtin_zygisk_opt_lsplt),
-                                    summary = stringResource(R.string.builtin_zygisk_opt_lsplt_summary),
-                                    checked = uiState.config.pltEngine == "lsplt",
-                                    onCheckedChange = { onSetOption("plt_engine", if (it) "lsplt" else "bytehook") }
+                                    title = stringResource(R.string.builtin_zygisk_opt_detach_init),
+                                    summary = stringResource(R.string.builtin_zygisk_opt_detach_init_summary),
+                                    checked = uiState.config.detachInitAfterBoot,
+                                    onCheckedChange = { onSetOption("detach_init_after_boot", if (it) "1" else "0") }
+                                )
+                            },
+                            {
+                                SegmentedSwitchItem(
+                                    title = stringResource(R.string.builtin_zygisk_opt_yukiplt),
+                                    summary = stringResource(R.string.builtin_zygisk_opt_yukiplt_summary),
+                                    checked = uiState.config.pltEngine != "lsplt",
+                                    onCheckedChange = { onSetOption("plt_engine", if (it) "yukiplt" else "lsplt") }
                                 )
                             }
                         )
@@ -491,7 +506,12 @@ private fun ZygiskBadge(
 
 /// A live row of the card: the name on the left, the state as a chip on the right.
 @Composable
-private fun StatusRow(title: String, summary: String, ok: Boolean) {
+private fun StatusRow(
+    title: String,
+    summary: String,
+    ok: Boolean,
+    statusText: String? = null,
+) {
     SegmentedListItem(
         headlineContent = { Text(title) },
         supportingContent = {
@@ -503,7 +523,7 @@ private fun StatusRow(title: String, summary: String, ok: Boolean) {
         },
         trailingContent = {
             StatusChip(
-                text = stringResource(
+                text = statusText ?: stringResource(
                     if (ok) R.string.builtin_zygisk_status_running else R.string.builtin_zygisk_status_stopped
                 ),
                 ok = ok

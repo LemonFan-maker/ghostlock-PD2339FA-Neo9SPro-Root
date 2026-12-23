@@ -218,7 +218,7 @@ def main():
     ap.add_argument("--text", required=True, type=lambda s: int(s, 0),
                     help="runtime _text of the boot (psl2 measurement), hex")
     ap.add_argument("--out", default="kernelsu-device-ready.ko")
-    ap.add_argument("--release", default="6.1.145-android14-11-maybe-dirty")
+    ap.add_argument("--release", default="6.1.172-android14-11-maybe-dirty")
     ap.add_argument("--flags", default=" SMP preempt mod_unload modversions vivo aarch64")
     ap.add_argument("--dry-run", action="store_true",
                     help="coverage check only: report resolvability of every undefined symbol")

@@ -1,14 +1,15 @@
 package com.sukisu.nova.ui.component.miuix
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.sukisu.nova.ui.component.TopBarVeil
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import top.yukonga.miuix.kmp.basic.FabPosition
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -28,6 +29,9 @@ import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.MiuixPopupHost
 @Composable
 fun AppScaffold(
     modifier: Modifier = Modifier,
+    // The bar frosts itself, so nothing is painted behind it here: an extra scrim would hide the
+    // page and the wallpaper the glass samples. The glass bar also owns its own show/hide motion,
+    // so the slot is a plain hole that keeps its height.
     topBar: @Composable () -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
     floatingActionButton: @Composable () -> Unit = {},
@@ -45,9 +49,14 @@ fun AppScaffold(
         LocalBackgroundImagePath.current.isNotEmpty() -> Color.Transparent
         else -> MiuixTheme.colorScheme.surface
     }
+    // The bar paints itself (glass), so the slot is just a full width hole above the content.
     Scaffold(
         modifier = modifier,
-        topBar = { TopBarVeil(MiuixTheme.colorScheme.surface) { topBar() } },
+        topBar = {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                topBar()
+            }
+        },
         bottomBar = bottomBar,
         floatingActionButton = floatingActionButton,
         floatingActionButtonPosition = floatingActionButtonPosition,

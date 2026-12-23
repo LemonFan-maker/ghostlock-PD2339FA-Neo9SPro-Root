@@ -57,8 +57,10 @@ static uid_t sukisu_get_manager_uid(void)
 
 static void sukisu_set_manager_uid(uid_t uid, int force)
 {
+    // Legacy KPM entry point: modules may call this from arbitrary context, so it must not
+    // take the policy mutex. The in-tree paths go through ksu_set_manager_appid() instead.
     if (force || ksu_manager_appid == -1)
-        ksu_manager_appid = uid;
+        WRITE_ONCE(ksu_manager_appid, uid);
 }
 
 struct CompactAddressSymbol {

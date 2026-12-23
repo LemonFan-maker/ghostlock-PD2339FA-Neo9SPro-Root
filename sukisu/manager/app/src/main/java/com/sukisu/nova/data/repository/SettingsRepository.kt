@@ -7,7 +7,31 @@ import com.sukisu.nova.ui.util.HomeCardSticker
 interface SettingsRepository {
     var customBackgroundUri: String
     var customBackgroundUpdatedAt: Long
-    
+
+    /** App-private MP4/WebP played behind the whole app; empty when disabled. */
+    var dynamicWallpaperPath: String
+    var dynamicWallpaperUpdatedAt: Long
+    var dynamicWallpaperMuted: Boolean
+
+    /** Geometry of the app-wide dynamic wallpaper (see DynamicWallpaperFit values). */
+    var dynamicWallpaperFit: Int
+    var dynamicWallpaperZoom: Float
+    var dynamicWallpaperOffsetX: Float
+    var dynamicWallpaperOffsetY: Float
+
+    /** Draw cap for every dynamic wallpaper; 0 follows the display. */
+    var dynamicWallpaperFps: Int
+    /** Video playback rate for every dynamic wallpaper (0.25x-2x). */
+    var dynamicWallpaperSpeed: Float
+
+    /** App-private MP4/WebP used as the home status card background; empty when disabled. */
+    var dynamicHomeCardPath: String
+    var dynamicHomeCardUpdatedAt: Long
+    var dynamicHomeCardFit: Int
+    var dynamicHomeCardZoom: Float
+    var dynamicHomeCardOffsetX: Float
+    var dynamicHomeCardOffsetY: Float
+
     var useSystemWallpaper: Boolean
     /**
      * Derive the theme key color from the active background image. This and [keyColor] are
@@ -40,8 +64,6 @@ interface SettingsRepository {
     var themeStoreAuthorName: String
     
     var themeStoreAdminUrl: String
-    
-    var themeStoreExtraSources: List<com.sukisu.nova.data.model.ThemeStoreSourceConfig>
     
     var themeStoreUploadSource: String
     var themeStoreGridLayout: Boolean
@@ -80,6 +102,15 @@ interface SettingsRepository {
     var checkUpdate: Boolean
     var checkCiUpdate: Boolean
     var checkModuleUpdate: Boolean
+    /** Extra release repositories checked besides the built-in sources. */
+    var updateSources: List<com.sukisu.nova.data.update.UpdateSourceConfig>
+    /**
+     * Pinned source id. An unset preference defaults to the built-in
+     * Codeberg source;
+     * an explicitly unpinned value is empty and means automatic
+     * (lowest-latency) selection.
+     */
+    var pinnedUpdateSourceId: String
     var autoDeleteModuleZip: Boolean
     /** When enabled, a manager self-update installs without keeping the APK in Downloads. */
     var autoDeleteUpdateApk: Boolean
@@ -88,6 +119,7 @@ interface SettingsRepository {
     var appIconDynamicColor: Boolean
     var themeMode: Int
     var miuixMonet: Boolean
+    var miuixPureBlack: Boolean
     var keyColor: Int
     var colorStyle: String
     var colorSpec: String

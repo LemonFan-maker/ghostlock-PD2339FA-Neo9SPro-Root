@@ -1,15 +1,8 @@
 package com.sukisu.nova.ui.component
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 
 @Stable
 data class SearchStatus(
@@ -30,30 +23,6 @@ data class SearchStatus(
             Status.EXPANDING -> copy(current = Status.EXPANDED)
             Status.COLLAPSING -> copy(searchText = "", current = Status.COLLAPSED)
             else -> this
-        }
-    }
-
-    @Composable
-    fun TopAppBarAnim(
-        modifier: Modifier = Modifier,
-        visible: Boolean = shouldCollapsed(),
-        backgroundColor: Color = Color.Transparent,
-        content: @Composable () -> Unit
-    ) {
-        val hasCustomBackground = LocalBackgroundImagePath.current.isNotEmpty()
-        val bg = if (hasCustomBackground) Color.Transparent else backgroundColor
-        Box(modifier = modifier) {
-            if (bg != Color.Transparent) {
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(bg)
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .graphicsLayer { alpha = if (visible) 1f else 0f }
-            ) { content() }
         }
     }
 

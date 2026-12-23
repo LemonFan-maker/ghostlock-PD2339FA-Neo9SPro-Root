@@ -47,6 +47,10 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
+    data object UpdateSources : Route
+
+    @Parcelize
+    @Serializable
     data object Sulog : Route
 
     
@@ -103,10 +107,14 @@ sealed interface Route : NavKey, Parcelable {
     @Serializable
     data object AppIcon : Route
 
-    
+
     @Parcelize
     @Serializable
     data class BackgroundCrop(val sourcePath: String) : Route
+
+    @Parcelize
+    @Serializable
+    data class DynamicWallpaper(val card: Boolean = false) : Route
 
     @Parcelize
     @Serializable
@@ -149,11 +157,15 @@ sealed interface Route : NavKey, Parcelable {
 
     @Parcelize
     @Serializable
-    data class KernelFlash(@Serializable(with = UriSerializer::class) val kernelUri: Uri, val selectedSlot: String?, val kpmPatchEnabled: Boolean, val kpmUndoPatch: Boolean) : Route
+    data class KernelFlash(@Serializable(with = UriSerializer::class) val kernelUri: Uri, val selectedSlot: String?, val kpmPatchEnabled: Boolean, val kpmUndoPatch: Boolean, val kpmModuleEnabled: Boolean = false, @Serializable(with = UriSerializer::class) val kpmModuleUri: Uri? = null) : Route
 
     @Parcelize
     @Serializable
     data object Kpm: Route
+
+    @Parcelize
+    @Serializable
+    data class KpmModuleDetail(val moduleId: String) : Route
 
     
     @Parcelize

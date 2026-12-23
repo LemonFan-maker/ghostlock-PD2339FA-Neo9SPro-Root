@@ -62,3 +62,8 @@ fun getKernelVersion(): KernelVersion {
         return parseKernelVersion(it)
     }
 }
+
+/** Full `uname -r` release, as recorded in a module's vermagic. */
+fun getKernelRelease(): String {
+    return Os.uname().release
+}

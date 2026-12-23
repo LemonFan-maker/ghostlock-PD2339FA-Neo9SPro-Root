@@ -30,6 +30,18 @@ mod android {
     pub const MODULE_DIR: &str = concatcp!(ADB_DIR, "modules/");
     pub const MODULE_UPDATE_DIR: &str = concatcp!(ADB_DIR, "modules_update/");
     pub const METAMODULE_DIR: &str = concatcp!(ADB_DIR, "metamodule/");
+    // KPM module files, per-module config text and the autostart manifest.
+    // Only the aarch64 KPM CLI reads the config and manifest, so gate those
+    // to keep -D warnings quiet on the 32-bit and x86_64 builds.
+    pub const KPM_DIR: &str = concatcp!(ADB_DIR, "kpm");
+    #[cfg(target_arch = "aarch64")]
+    pub const KPM_CONFIG_DIR: &str = concatcp!(ADB_DIR, "kpm/config");
+    #[cfg(target_arch = "aarch64")]
+    pub const KPM_MANIFEST: &str = concatcp!(ADB_DIR, "kpm/manifest.json");
+    #[cfg(target_arch = "aarch64")]
+    pub const KPM_MAX_CONFIG: usize = 64 * 1024;
+    #[cfg(target_arch = "aarch64")]
+    pub const KPM_MAX_ARGS: usize = 1024;
     // Replaced module dirs are parked here until the next boot
     pub const HOT_INSTALL_TRASH_DIR: &str = concatcp!(WORKING_DIR, "hot_install_trash/");
 
@@ -84,7 +96,7 @@ mod android {
     pub const BUILTIN_ZYGISK_DIR: &str = concatcp!(WORKING_DIR, "zygisk/");
     /// The directory the tracer, daemon and injected library use at runtime.
     /// Must match `workDirectory` in BuiltZygisk's build.gradle.kts.
-    pub const BUILTIN_ZYGISK_WORK_DIR: &str = "/data/system/nyazygisk";
+    pub const BUILTIN_ZYGISK_WORK_DIR: &str = "/data/system_de/nyazygisk";
 }
 
 #[allow(unused)]
@@ -98,3 +110,16 @@ pub const FULL_VERSION: &str = const_format::formatcp!(
 
 #[cfg(target_os = "android")]
 pub use android::*;
+
+// The KPM CLI is also compiled by host-side checks on aarch64; keep the
+// paths available there even though only Android can actually use them.
+#[cfg(not(target_os = "android"))]
+pub const KPM_DIR: &str = "/data/adb/kpm";
+#[cfg(not(target_os = "android"))]
+pub const KPM_CONFIG_DIR: &str = "/data/adb/kpm/config";
+#[cfg(not(target_os = "android"))]
+pub const KPM_MANIFEST: &str = "/data/adb/kpm/manifest.json";
+#[cfg(not(target_os = "android"))]
+pub const KPM_MAX_CONFIG: usize = 64 * 1024;
+#[cfg(not(target_os = "android"))]
+pub const KPM_MAX_ARGS: usize = 1024;

@@ -1,13 +1,11 @@
 package com.sukisu.nova.ui.screen.kpm
 
 import android.content.Context
-import com.sukisu.nova.R
-import com.sukisu.nova.ui.screen.susfs.util.SuSFSConfig
-import com.sukisu.nova.ui.util.getRootShell
+import com.sukisu.nova.ui.util.installKpmModule
 import com.sukisu.nova.ui.util.listKpmModules
-import com.sukisu.nova.ui.util.loadKpmModule
-import com.sukisu.nova.ui.util.unloadKpmModule
+import com.sukisu.nova.ui.util.uninstallKpmModule
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -31,22 +29,19 @@ object KpmOperations {
             require(tempFile.isFile) { "KPM file not found" }
             require(isValidKpmFile(tempFile)) { "Not a valid KPM/ELF file" }
             if (embed) {
-                val targetPath = "/data/adb/kpm/$moduleId.kpm"
-                val copy = getRootShell().newJob().add(
-                    "mkdir -p /data/adb/kpm && cp ${SuSFSConfig.shellQuote(tempFile.absolutePath)} " +
-                            SuSFSConfig.shellQuote(targetPath)
-                ).to(ArrayList(), ArrayList()).exec()
-                check(copy.isSuccess) {
-                    copy.err.joinToString("\n").ifBlank {
-                        context.getString(R.string.config_exit_code, copy.code)
-                    }
+                check(
+                    installKpmModule(
+                        tempFile.absolutePath,
+                        moduleId,
+                        stage = "post-fs-data",
+                        args = null,
+                        load = true,
+                    )
+                ) { context.getString(com.sukisu.nova.R.string.config_command_rejected) }
+            } else {
+                check(com.sukisu.nova.ui.util.loadKpmModule(tempFile.absolutePath)) {
+                    context.getString(com.sukisu.nova.R.string.config_command_rejected)
                 }
-            }
-            check(loadKpmModule(tempFile.absolutePath)) {
-                context.getString(R.string.config_command_rejected)
-            }
-            check(isLoaded(moduleId) != false) {
-                context.getString(R.string.config_command_rejected)
             }
         }
     }
@@ -55,19 +50,8 @@ object KpmOperations {
         withContext(Dispatchers.IO) {
             runCatching {
                 require(isSafeKpmModuleId(moduleId)) { "Unsafe KPM module name" }
-                check(unloadKpmModule(moduleId)) {
-                    context.getString(R.string.config_command_rejected)
-                }
-                check(isLoaded(moduleId) == false) {
-                    context.getString(R.string.config_command_rejected)
-                }
-                val removal = getRootShell().newJob().add(
-                    "rm -f -- ${SuSFSConfig.shellQuote("/data/adb/kpm/$moduleId.kpm")}"
-                ).to(ArrayList(), ArrayList()).exec()
-                check(removal.isSuccess) {
-                    removal.err.joinToString("\n").ifBlank {
-                        context.getString(R.string.config_exit_code, removal.code)
-                    }
+                check(uninstallKpmModule(moduleId)) {
+                    context.getString(com.sukisu.nova.R.string.config_command_rejected)
                 }
             }
         }

@@ -2,7 +2,7 @@ package com.sukisu.nova.ui.screen.settings
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.saveable.listSaver
-import com.materialkolor.PaletteStyle
+import com.sukisu.nova.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.util.BuiltinAppIcons
@@ -25,6 +25,7 @@ data class SettingsUiState(
     val appIconDynamicColor: Boolean = false,
     val themeMode: Int = 0,
     val miuixMonet: Boolean = false,
+    val miuixPureBlack: Boolean = false,
     val keyColor: Int = 0,
     val colorStyle: String = PaletteStyle.TonalSpot.name,
     val colorSpec: String = ColorSpec.SpecVersion.SPEC_2025.name,
@@ -95,6 +96,21 @@ data class SettingsUiState(
 
     val customBackgroundUri: String = "",
     val customBackgroundUpdatedAt: Long = 0L,
+    val dynamicWallpaperPath: String = "",
+    val dynamicWallpaperUpdatedAt: Long = 0L,
+    val dynamicWallpaperMuted: Boolean = true,
+    val dynamicWallpaperFit: Int = 1,
+    val dynamicWallpaperZoom: Float = 1f,
+    val dynamicWallpaperOffsetX: Float = 0f,
+    val dynamicWallpaperOffsetY: Float = 0f,
+    val dynamicWallpaperFps: Int = 0,
+    val dynamicWallpaperSpeed: Float = 1f,
+    val dynamicHomeCardPath: String = "",
+    val dynamicHomeCardUpdatedAt: Long = 0L,
+    val dynamicHomeCardFit: Int = 1,
+    val dynamicHomeCardZoom: Float = 1f,
+    val dynamicHomeCardOffsetX: Float = 0f,
+    val dynamicHomeCardOffsetY: Float = 0f,
     val useSystemWallpaper: Boolean = false,
     
     val systemWallpaperPath: String = "",
@@ -119,7 +135,6 @@ data class SettingsUiState(
     val themeStoreAuthorId: String = "",
     val themeStoreAuthorName: String = "",
     val themeStoreAdminUrl: String = "",
-    val themeStoreExtraSources: List<com.sukisu.nova.data.model.ThemeStoreSourceConfig> = emptyList(),
     val homeCardImagePath: String = "",
     val hideHomeCardStatusText: Boolean = false,
     val hideHomeCardDecoration: Boolean = false,
@@ -142,6 +157,9 @@ data class SettingsUiState(
     val adaptiveDraftLightCaptured: Boolean = false,
     val adaptiveDraftDarkCaptured: Boolean = false,
     val adaptiveDraftComplete: Boolean = false,
+    /** A complete draft carries its own shared dynamic media snapshot. */
+    val adaptiveDraftDynamicWallpaper: Boolean = false,
+    val adaptiveDraftDynamicHomeCard: Boolean = false,
     
     val adaptiveDraftRevision: Int = 0,
 
@@ -175,6 +193,10 @@ data class ThemePackageOptions(
     val customColors: Boolean = true,
     val imageEffects: Boolean = true,
     val bottomBarIcons: Boolean = true,
+    /** The full-screen dynamic wallpaper (MP4/animated WebP). */
+    val dynamicWallpaper: Boolean = true,
+    /** The dynamic file behind the home status card. */
+    val dynamicHomeCard: Boolean = true,
 )
 
 val ThemePackageOptionsSaver = listSaver(
@@ -199,6 +221,8 @@ val ThemePackageOptionsSaver = listSaver(
             it.customColors,
             it.imageEffects,
             it.bottomBarIcons,
+            it.dynamicWallpaper,
+            it.dynamicHomeCard,
         )
     },
     restore = {
@@ -224,6 +248,8 @@ val ThemePackageOptionsSaver = listSaver(
             customColors = it.getOrElse(16) { true },
             imageEffects = it.getOrElse(17) { true },
             bottomBarIcons = it.getOrElse(18) { true },
+            dynamicWallpaper = it.getOrElse(19) { true },
+            dynamicHomeCard = it.getOrElse(20) { true },
         )
     },
 )

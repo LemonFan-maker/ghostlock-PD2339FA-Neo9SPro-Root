@@ -174,6 +174,10 @@
     <string name="settings_theme_mode_system">Theo hệ thống</string>
     <string name="settings_theme_mode_light">Sáng</string>
     <string name="settings_theme_mode_dark">Tối</string>
+    <string name="settings_theme_pure_black">Nền đen thuần</string>
+    <string name="settings_theme_pure_black_summary">Dùng nền đen thuần trong chế độ tối</string>
+    <string name="settings_theme_group_interface">Giao diện</string>
+    <string name="settings_theme_group_navigation">Điều hướng</string>
     <string name="settings_key_color_default">Mặc định</string>
     <string name="color_blue">Xanh dương</string>
     <string name="color_red">Đỏ</string>
@@ -332,7 +336,6 @@
     <string name="settings_use_system_wallpaper_reading">Đang đọc hình nền hiện tại…</string>
     <string name="settings_system_wallpaper_failed">Không thể đọc hình nền hệ thống</string>
     <string name="settings_show_home_card_image_without_background_summary">Tắt bởi mặc định; hình ảnh thẻ sẽ bị ẩn đi khi không có một nền tùy chỉnh nào hay hình nền hệ thống đang hoạt động</string>
-    <string name="kernel_modules_params_note">Flash lại image boot với các tham số này, sau đó khởi động lại. Kernel sẽ cài đặt danh sách đen trong giai đoạn khởi tạo thứ hai. Việc chặn một mô-đun mà hệ thống cần có thể làm hỏng các tính năng hoặc ngăn quá trình khởi động; hãy giữ lại một image boot gốc để phục hồi bằng fastboot.</string>
     <string name="superuser_filter_all">Tất cả</string>
     <string name="settings_language">Ngôn ngữ</string>
     <string name="settings_language_summary">Chọn ngôn ngữ hiển thị ứng dụng</string>
@@ -374,33 +377,6 @@
     <string name="install_kpm_manual">Chọn boot.img thủ công (tùy chọn)</string>
     <string name="install_kpm_auto_current_boot">Tự động trích xuất boot từ slot hiện tại</string>
     <string name="install_block_modules">Chặn các mô-đun kernel (rủi ro)</string>
-    <plurals name="kernel_modules_summary_count">
-        <item quantity="other">%1$d mô-đun bị chặn</item>
-    </plurals>
-    <plurals name="kernel_modules_summary_affected">
-        <item quantity="other">%1$d mô-đun khởi động phụ thuộc vào các mô-đun bị chặn</item>
-    </plurals>
-    <plurals name="kernel_modules_summary_device">
-        <item quantity="other">%1$d mô-đun bị chặn bởi danh sách chặn của thiết bị</item>
-    </plurals>
-    <string name="kernel_modules_source_active_unavailable">Danh sách chặn của kernel hệ thống không thể đọc được; chỉ có cấu hình khởi động và danh sách chặn thiết bị được hiển thị.</string>
-    <string name="kernel_modules_source_config_unavailable">Cấu hình khởi động không khả dụng cho lần khởi động này; chỉ danh sách đen của kernel và danh sách chặn của thiết bị được hiển thị.</string>
-    <string name="kernel_modules_source_both_unavailable">Cả danh sách loại đen của kernel lẫn cấu hình khởi động đều không thể đọc được; chỉ có dữ liệu danh sách chặn của thiết bị được hiển thị.</string>
-    <string name="kernel_modules_section_blocked">Mô-đun bị chặn</string>
-    <string name="kernel_modules_status_blocked">Bị chặn</string>
-    <string name="kernel_modules_reason_configured">Trong block_modules</string>
-    <string name="kernel_modules_reason_device">Trong modules.blocklist của thiết bị</string>
-    <plurals name="kernel_modules_device_blocklist_hidden">
-        <item quantity="other">%1$d mục trong danh sách chặn của thiết bị không có mục mô-đun trên thiết bị này và bị ẩn.</item>
-    </plurals>
-    <string name="kernel_modules_dependents_warning">Một số thành phần phụ thuộc không bị chặn; việc nạp chúng có thể thất bại.</string>
-    <string name="kernel_modules_dependents_warning_pending">Các thành phần phụ thuộc này không bị chặn, vì vậy quá trình khởi tạo giai đoạn đầu có thể tiếp tục nạp chúng.</string>
-    <string name="kernel_modules_dependents_blocked">bị chặn</string>
-    <string name="kernel_modules_params_source_config">Tái tạo block_modules= từ cấu hình khởi động</string>
-    <string name="kernel_modules_params_empty">Chưa có mô-đun nào được chọn. Hãy cấu hình block_modules= khi vá một image boot.</string>
-    <string name="kernel_modules_suggested_summary">Đã nạp các mô-đun chống root của nhà cung cấp mà không có thành phần phụ thuộc nào chưa được bỏ chặn. Hãy xem lại các tham số đã tạo trước khi flash.</string>
-    <string name="kernel_modules_empty_title">Không có mô-đun nào bị chặn</string>
-    <string name="tools_kernel_modules_summary">Xem lại các mô-đun bị chặn, các thành phần phụ thuộc và các tham số flash</string>
     <string name="kernel_spoof">Giả mạo Phiên bản Kernel</string>
     <string name="kernel_spoof_summary">Giả mạo các chuỗi về bản phát hành và phiên bản của kernel</string>
     <string name="kernel_spoof_version">Phiên bản Kernel</string>

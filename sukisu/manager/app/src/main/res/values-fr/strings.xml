@@ -159,6 +159,10 @@
     <string name="settings_theme_mode_system">Suivre le système</string>
     <string name="settings_theme_mode_light">Clair</string>
     <string name="settings_theme_mode_dark">Sombre</string>
+    <string name="settings_theme_pure_black">Fond noir pur</string>
+    <string name="settings_theme_pure_black_summary">Utiliser un fond noir pur en mode sombre</string>
+    <string name="settings_theme_group_interface">Interface</string>
+    <string name="settings_theme_group_navigation">Navigation</string>
     <string name="settings_key_color">Couleur clé</string>
     <string name="settings_key_color_default">Par défaut</string>
     <string name="color_blue">Bleu</string>

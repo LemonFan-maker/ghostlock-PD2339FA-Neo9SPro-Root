@@ -97,7 +97,7 @@ enum class CustomTextKey(
     PAGE_EXTENSIONS("page.extensions", R.string.extension_section_title, R.string.extension_section_title, CustomTextGroup.PAGE_FEATURE),
     PAGE_TOOLS("page.tools", R.string.tools, R.string.tools, CustomTextGroup.PAGE_FEATURE),
     PAGE_SULOG("page.sulog", R.string.settings_sulog, R.string.settings_sulog, CustomTextGroup.PAGE_FEATURE),
-    PAGE_KERNEL_MODULES("page.kernel_modules", R.string.kernel_modules_title, R.string.kernel_modules_title, CustomTextGroup.PAGE_FEATURE),
+    PAGE_KERNEL_MODULES("page.kernel_modules", R.string.kmod_title, R.string.kmod_title, CustomTextGroup.PAGE_FEATURE),
     PAGE_DYNAMIC_MANAGERS("page.dynamic_managers", R.string.dynamic_manager_title, R.string.dynamic_manager_title, CustomTextGroup.PAGE_FEATURE),
     PAGE_MODULE_REPO("page.module_repo", R.string.module_repos, R.string.module_repos, CustomTextGroup.PAGE_FEATURE),
     PAGE_INSTALL("page.install", R.string.install, R.string.install, CustomTextGroup.PAGE_FEATURE),

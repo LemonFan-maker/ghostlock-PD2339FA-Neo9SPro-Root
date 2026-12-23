@@ -1,8 +1,10 @@
 package com.sukisu.nova.ui.screen.install
 
 import  androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -11,21 +13,26 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.util.CustomTextKey
-import androidx.compose.material3.LargeFlexibleTopAppBar
+import com.sukisu.nova.ui.component.material.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -44,6 +51,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.sukisu.nova.R
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.getKernelVersion
 import com.sukisu.nova.ui.kernelFlash.KpmPatchOption
 import com.sukisu.nova.ui.component.dialog.rememberConfirmDialog
@@ -52,6 +60,7 @@ import com.sukisu.nova.ui.component.material.SegmentedCheckboxItem
 import com.sukisu.nova.ui.component.material.IconTile
 import com.sukisu.nova.ui.component.material.SegmentedColumn
 import com.sukisu.nova.ui.component.material.SegmentedDropdownItem
+import com.sukisu.nova.ui.component.material.SegmentedItemContainer
 import com.sukisu.nova.ui.component.material.SegmentedListItem
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -64,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import com.sukisu.nova.ui.component.material.SegmentedTextField
 import com.sukisu.nova.ui.component.material.SnackBarHost
 import com.sukisu.nova.ui.component.material.TopBarBackButton
@@ -188,54 +198,6 @@ internal fun InstallScreenMaterial(
                     }
                 }
             )
-            if (uiState.canPatchKpm) {
-                SegmentedColumn(
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    item {
-                        SegmentedDropdownItem(
-                            title = stringResource(R.string.install_kpm_operation),
-                            summary = stringResource(R.string.install_kpm_summary),
-                            items = listOf(stringResource(R.string.kpm_follow_kernel_file), stringResource(R.string.enable_kpm_patch), stringResource(R.string.enable_kpm_undo_patch)),
-                            selectedIndex = KpmPatchOption.entries.indexOf(uiState.kpmPatchOption),
-                            onItemSelected = { actions.onKpmOptionChange(KpmPatchOption.entries[it]) },
-                        )
-                    }
-                    item(visible = uiState.canSelectKpmBoot) {
-                        SegmentedListItem(
-                            headlineContent = { Text(stringResource(R.string.install_kpm_manual)) },
-                            supportingContent = {
-                                Text(uiState.kpmBootUri?.lastPathSegment ?: stringResource(
-                                    if (uiState.installMethod == null) R.string.install_kpm_auto_current_boot
-                                    else R.string.install_kpm_auto
-                                ))
-                            },
-                            trailingContent = {
-                                Icon(
-                                    Icons.Filled.ExpandMore,
-                                    stringResource(R.string.expand),
-                                    Modifier.graphicsLayer { rotationZ = if (uiState.kpmBootExpanded) 180f else 0f },
-                                )
-                            },
-                            onClick = actions.onToggleKpmBoot,
-                        )
-                    }
-                    item(visible = uiState.canSelectKpmBoot && uiState.kpmBootExpanded) {
-                        SegmentedListItem(
-                            headlineContent = { Text(stringResource(R.string.select_file)) },
-                            supportingContent = { uiState.kpmBootUri?.let { Text(it.lastPathSegment.orEmpty()) } },
-                            onClick = actions.onPatchKpmFile,
-                            trailingContent = {
-                                if (uiState.kpmBootUri != null) {
-                                    IconButton(onClick = actions.onClearKpmBoot) {
-                                        Icon(Icons.Filled.Close, stringResource(R.string.install_kpm_clear))
-                                    }
-                                }
-                            },
-                        )
-                    }
-                }
-            }
             SegmentedColumn(
                 modifier = Modifier.padding(horizontal = 16.dp),
             ) {
@@ -254,6 +216,130 @@ internal fun InstallScreenMaterial(
                             )
                         },
                         onClick = actions.onAdvancedOptionsClicked
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        (!uiState.rootAvailable || !uiState.kpmKernelModuleEnabled),
+                ) {
+                    SegmentedDropdownItem(
+                        title = stringResource(R.string.install_kpm_operation),
+                        summary = stringResource(R.string.install_kpm_summary),
+                        items = listOf(stringResource(R.string.kpm_follow_kernel_file), stringResource(R.string.enable_kpm_patch), stringResource(R.string.enable_kpm_undo_patch)),
+                        selectedIndex = KpmPatchOption.entries.indexOf(uiState.kpmPatchOption),
+                        onItemSelected = { actions.onKpmOptionChange(KpmPatchOption.entries[it]) },
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        uiState.rootAvailable && uiState.kpmKernelModuleAvailable,
+                ) {
+                    SegmentedCheckboxItem(
+                        title = stringResource(R.string.install_kpm_kernel_module),
+                        summary = stringResource(
+                            if (uiState.kpmBundledModuleAvailable) {
+                                R.string.install_kpm_kernel_module_summary
+                            } else {
+                                R.string.install_kpm_kernel_module_summary_custom
+                            }
+                        ),
+                        checked = uiState.kpmKernelModuleEnabled,
+                        onCheckedChange = actions.onToggleKpmKernelModule,
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        uiState.rootAvailable && uiState.kpmKernelModuleAvailable &&
+                        uiState.kpmKernelModuleEnabled,
+                ) {
+                    val custom = uiState.kpmKernelModuleUri
+                    val summary = when {
+                        custom != null -> custom.lastPathSegment.orEmpty()
+                        uiState.kpmBundledModuleAvailable ->
+                            stringResource(R.string.install_kpm_module_bundled, "kpm-${uiState.currentKmi}.ko")
+                        else -> stringResource(R.string.install_kpm_module_bundled_missing)
+                    }
+                    SegmentedListItem(
+                        headlineContent = { Text(stringResource(R.string.install_kpm_module_custom)) },
+                        supportingContent = {
+                            Column {
+                                Text(summary)
+                                if (custom != null) {
+                                    val vermagic = uiState.kpmModuleVermagic
+                                    Text(
+                                        text = when {
+                                            vermagic == null ->
+                                                stringResource(R.string.install_kpm_module_vermagic_unknown)
+                                            uiState.kpmModuleVermagicMatches == true ->
+                                                stringResource(R.string.install_kpm_module_vermagic, vermagic)
+                                            else -> stringResource(
+                                                R.string.install_kpm_module_vermagic_mismatch,
+                                                vermagic,
+                                                uiState.kpmKernelRelease,
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        },
+                        onClick = actions.onSelectKpmKernelModule,
+                        trailingContent = {
+                            if (custom != null) {
+                                IconButton(onClick = actions.onClearKpmKernelModule) {
+                                    Icon(Icons.Filled.Close, stringResource(R.string.install_kpm_module_clear))
+                                }
+                            }
+                        },
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        uiState.rootAvailable && uiState.kpmKernelModuleAvailable,
+                ) {
+                    KpmModuleActionCard(
+                        onTestLoad = actions.onTestKpmKernelModule,
+                        onRemoveLoad = actions.onRemoveKpmKernelModule,
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        uiState.rootAvailable && uiState.canSelectKpmBoot,
+                ) {
+                    SegmentedListItem(
+                        headlineContent = { Text(stringResource(R.string.install_kpm_manual)) },
+                        supportingContent = {
+                            Text(uiState.kpmBootUri?.lastPathSegment ?: stringResource(
+                                if (uiState.installMethod == null) R.string.install_kpm_auto_current_boot
+                                else R.string.install_kpm_auto
+                            ))
+                        },
+                        trailingContent = {
+                            Icon(
+                                Icons.Filled.ExpandMore,
+                                stringResource(R.string.expand),
+                                Modifier.graphicsLayer { rotationZ = if (uiState.kpmBootExpanded) 180f else 0f },
+                            )
+                        },
+                        onClick = actions.onToggleKpmBoot,
+                    )
+                }
+                item(
+                    visible = uiState.advancedOptionsShown && uiState.canPatchKpm &&
+                        uiState.rootAvailable && uiState.canSelectKpmBoot && uiState.kpmBootExpanded,
+                ) {
+                    SegmentedListItem(
+                        headlineContent = { Text(stringResource(R.string.select_file)) },
+                        supportingContent = { uiState.kpmBootUri?.let { Text(it.lastPathSegment.orEmpty()) } },
+                        onClick = actions.onPatchKpmFile,
+                        trailingContent = {
+                            if (uiState.kpmBootUri != null) {
+                                IconButton(onClick = actions.onClearKpmBoot) {
+                                    Icon(Icons.Filled.Close, stringResource(R.string.install_kpm_clear))
+                                }
+                            }
+                        },
                     )
                 }
                 item(visible = uiState.advancedOptionsShown) {
@@ -281,12 +367,15 @@ internal fun InstallScreenMaterial(
                     )
                 }
                 item(visible = uiState.advancedOptionsShown && uiState.blockModulesEnabled) {
+                    val blockModulesField = rememberControlledTextFieldState(
+                        value = uiState.blockModules,
+                        onValueChange = actions.onBlockModulesChange,
+                    )
                     OutlinedTextField(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 8.dp),
-                        value = uiState.blockModules,
-                        onValueChange = actions.onBlockModulesChange,
+                        state = blockModulesField,
                         label = { Text(stringResource(id = R.string.install_block_modules_list)) },
                         supportingText = {
                             Text(
@@ -300,7 +389,7 @@ internal fun InstallScreenMaterial(
                             )
                         },
                         isError = !uiState.blockModulesValid,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                     )
                 }
                 item(visible = uiState.advancedOptionsShown) {
@@ -316,7 +405,7 @@ internal fun InstallScreenMaterial(
                         value = uiState.spoofRelease,
                         onValueChange = actions.onSpoofReleaseChange,
                         label = stringResource(R.string.kernel_spoof_release),
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine
                     )
                 }
                 item(visible = uiState.advancedOptionsShown && uiState.spoofEnabled) {
@@ -324,7 +413,7 @@ internal fun InstallScreenMaterial(
                         value = uiState.spoofVersion,
                         onValueChange = actions.onSpoofVersionChange,
                         label = stringResource(R.string.kernel_spoof_version),
-                        singleLine = true
+                        lineLimits = TextFieldLineLimits.SingleLine
                     )
                 }
             }
@@ -364,6 +453,75 @@ internal fun InstallScreenMaterial(
                 enabled = uiState.canInstall,
                 onClick = actions.onNext
             ) { Text(stringResource(R.string.install_next)) }
+        }
+    }
+}
+
+/**
+ * Kernel-module actions live in their own segmented card. A bare button row inside a
+ * segmented column has no surface of its own, so its buttons used to float over the page
+ * background; matching M3 Expressive pill buttons now sit on the card together.
+ */
+@Composable
+private fun KpmModuleActionCard(
+    onTestLoad: () -> Unit,
+    onRemoveLoad: () -> Unit,
+) {
+    SegmentedItemContainer {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.install_kpm_module_actions_summary),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = onTestLoad,
+                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.install_kpm_test_load),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = onRemoveLoad,
+                    modifier = Modifier.weight(1f),
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Text(
+                        text = stringResource(R.string.install_kpm_remove_load),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
 }

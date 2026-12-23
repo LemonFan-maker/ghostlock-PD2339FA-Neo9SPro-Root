@@ -1,31 +1,24 @@
 package com.sukisu.nova.ui.component.bottombar
 
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cottage
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,24 +27,17 @@ import com.sukisu.nova.ui.LocalMainPagerState
 import com.sukisu.nova.ui.component.FloatingBottomBar
 import com.sukisu.nova.ui.component.FloatingBottomBarItem
 import com.sukisu.nova.ui.theme.LocalEnableFloatingBottomBar
-import com.sukisu.nova.ui.theme.LocalEnableFloatingBottomBarBlur
-import com.sukisu.nova.ui.theme.LocalEnableProgressiveBlur
-import com.sukisu.nova.ui.theme.backgroundAwareColor
-import com.sukisu.nova.ui.util.BlurredBar
 import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.customText
+import com.sukisu.nova.ui.util.rememberBackdropWithAppBackground
 import top.yukonga.miuix.kmp.basic.Badge
 import top.yukonga.miuix.kmp.basic.BadgedBox
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
-import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.LocalContentColor as MiuixLocalContentColor
 
 @Composable
 fun BottomBarMiuix(
@@ -65,8 +51,6 @@ fun BottomBarMiuix(
 
     val mainState = LocalMainPagerState.current
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
-    val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
-    val progressiveBlur = LocalEnableProgressiveBlur.current && isRuntimeShaderSupported()
 
     val bottomBarIcons = rememberBottomBarIconPaths()
     val items = BottomBarDestination.entries.map { destination ->
@@ -76,54 +60,45 @@ fun BottomBarMiuix(
             bottomBarIcons[destination.key],
         )
     }
+    // The bars sit in their own bottom slot, so a tap that misses a destination must not reach the
+    // page behind it.
+    val guardedModifier = modifier.pointerInput(Unit) {
+        detectTapGestures { }
+    }
+    // Both bars sample this capture. Stacking the wallpaper sources under the page layer is what
+    // keeps the glass correct over a custom background and over a dynamic wallpaper.
+    val glassBackdrop = rememberBackdropWithAppBackground(blurBackdrop)
     if (!enableFloatingBottomBar) {
-        BlurredBar(blurBackdrop, progressiveGradient = ProgressiveBlur.Bottom) {
-            NavigationBar(
-                modifier = modifier,
-                color = if (blurBackdrop != null) Color.Transparent else backgroundAwareColor(MiuixTheme.colorScheme.surface),
-                content = {
-                    items.forEachIndexed { index, (destination, label, iconPath) ->
-                        val selected = mainState.selectedPage == index
-                        if (iconPath.isNullOrBlank()) {
-                            NavigationBarItem(
-                                modifier = Modifier.weight(1f),
-                                icon = destination.icon,
-                                label = label,
-                                selected = selected,
-                                onClick = {
-                                    mainState.animateToPage(index)
-                                },
-                                badge = navigationBadgeFor(index, navigationBadge),
-                            )
-                        } else {
-                            MiuixCustomNavigationBarItem(
-                                selected = selected,
-                                onClick = { mainState.animateToPage(index) },
-                                icon = destination.icon,
-                                iconPath = iconPath,
-                                label = label,
-                                badge = navigationBadgeFor(index, navigationBadge),
-                            )
-                        }
-                    }
-                }
-            )
-        }
+        // Docked: a single glass capsule, centred and capped, with the page scrolling under it.
+        GlassDockMiuix(
+            items = items.mapIndexed { index, (destination, label, iconPath) ->
+                GlassDockItem(
+                    icon = destination.icon,
+                    iconPath = iconPath,
+                    label = label,
+                    contentDescription = label,
+                    badge = rememberNavigationBadge(index, navigationBadge),
+                )
+            },
+            selectedIndex = mainState.selectedPage,
+            onSelect = { mainState.animateToPage(it) },
+            backdrop = glassBackdrop?.takeIf { isRuntimeShaderSupported() },
+            modifier = guardedModifier
+                .padding(horizontal = 24.dp)
+                .widthIn(max = 400.dp),
+        )
     } else {
+        // Floating: the pill with the sliding, scaled indicator.
         val bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             .let { inset -> if (inset != 0.dp) 8.dp + inset else 28.dp }
         FloatingBottomBar(
-            modifier = modifier
-                .pointerInput(Unit) {
-                    detectTapGestures { }
-                }
+            modifier = guardedModifier
                 .padding(start = 28.dp, end = 28.dp, bottom = bottomPadding),
             selectedIndex = mainState.selectedPage,
             onSelected = { mainState.animateToPage(it) },
-            backdrop = backdrop,
+            backdrop = glassBackdrop ?: backdrop,
             tabsCount = items.size,
-            isBlurEnabled = enableFloatingBottomBarBlur,
-            progressiveBlur = progressiveBlur,
+            isBlurEnabled = isRuntimeShaderSupported(),
         ) { activateTab ->
             items.forEachIndexed { index, (destination, label, iconPath) ->
                 FloatingBottomBarItem(
@@ -155,69 +130,11 @@ fun BottomBarMiuix(
                         lineHeight = 14.sp,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Visible
                     )
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun androidx.compose.foundation.layout.RowScope.MiuixCustomNavigationBarItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    icon: ImageVector,
-    iconPath: String,
-    label: String,
-    badge: (@Composable () -> Unit)?,
-) {
-    val tint = MiuixTheme.colorScheme.onSurfaceContainer.copy(
-        alpha = if (selected) 1f else NavigationBarDefaults.UnselectedAlpha,
-    )
-    val interactionSource = remember { MutableInteractionSource() }
-    Column(
-        modifier = Modifier
-            .height(NavigationBarDefaults.ItemHeight)
-            .weight(1f)
-            .selectable(
-                selected = selected,
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Tab,
-                onClick = onClick,
-            ),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Top,
-    ) {
-        Box(modifier = Modifier.padding(top = NavigationBarDefaults.IconTopPadding)) {
-            if (badge != null) {
-                BadgedBox(badge = { badge() }) {
-                    BottomBarIconContent(
-                        icon = icon,
-                        iconPath = iconPath,
-                        contentDescription = null,
-                        tint = tint,
-                        size = NavigationBarDefaults.IconSize,
-                    )
-                }
-            } else {
-                BottomBarIconContent(
-                    icon = icon,
-                    iconPath = iconPath,
-                    contentDescription = null,
-                    tint = tint,
-                    size = NavigationBarDefaults.IconSize,
-                )
-            }
-        }
-        Text(
-            text = label,
-            color = tint,
-            fontSize = NavigationBarDefaults.LabelFontSize,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            modifier = Modifier.padding(bottom = NavigationBarDefaults.BottomPadding),
-        )
     }
 }
 
@@ -230,6 +147,13 @@ enum class BottomBarDestination(
     SuperUser(CustomTextKey.PAGE_SUPERUSER, Icons.Rounded.Security, "superuser"),
     Module(CustomTextKey.PAGE_MODULES, Icons.Rounded.Extension, "module"),
     Setting(CustomTextKey.PAGE_SETTINGS, Icons.Rounded.Settings, "setting")
+}
+
+@Composable
+internal fun rememberNavigationBadge(index: Int, state: NavigationBadgeState): (@Composable () -> Unit)? {
+    if (index != BottomBarDestination.SuperUser.ordinal && index != BottomBarDestination.Module.ordinal) return null
+    val currentState by rememberUpdatedState(state)
+    return remember(index) { { navigationBadgeFor(index, currentState)?.invoke() } }
 }
 
 internal fun navigationBadgeFor(

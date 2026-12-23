@@ -1,0 +1,222 @@
+name: CI
+
+# Push and pull-request pipeline. release.yml handles tags; this one covers the
+# everyday case so a commit that touches the manager, the kernel module or ksud
+# actually builds something.
+#
+# Forgejo ignores `if:` on a job that uses a reusable workflow, so the stages
+# cannot be skipped by a condition. `generate-key` therefore always runs and only
+# produces a key for pull requests; the rest of the chain relies on step-level
+# conditions inside each called workflow.
+on:
+  push:
+    branches: [ "main", "dev" ]
+    paths:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/build-lkm.yml'
+      - '.github/workflows/ddk-lkm.yml'
+      - '.github/workflows/ksud.yml'
+      - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/manager.yml'
+      - '.github/workflows/publish.yml'
+      - '.github/workflows/builtzygisk.yml'
+      - '.github/image/**'
+      - '.github/scripts/ci/**'
+      - '.github/scripts/setup-rust-build.sh'
+      - '.github/riscv64-cargo.toml'
+      - '.github/scripts/upload-telegram.sh'
+      - 'repack_apk.py'
+      - 'split_apk_by_arch.py'
+      - 'manager/**'
+      - 'kernel/**'
+      - 'userspace/**'
+      - 'external/BuiltZygisk'
+      - 'external/BuiltZygisk/**'
+      - '.gitmodules'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+  pull_request:
+    branches: [ "main", "dev" ]
+    paths:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/build-lkm.yml'
+      - '.github/workflows/ddk-lkm.yml'
+      - '.github/workflows/ksud.yml'
+      - '.github/workflows/ksuinit.yml'
+      - '.github/workflows/manager.yml'
+      - '.github/workflows/publish.yml'
+      - '.github/workflows/builtzygisk.yml'
+      - '.github/image/**'
+      - '.github/scripts/ci/**'
+      - '.github/scripts/setup-rust-build.sh'
+      - '.github/riscv64-cargo.toml'
+      - '.github/scripts/upload-telegram.sh'
+      - 'repack_apk.py'
+      - 'split_apk_by_arch.py'
+      - 'manager/**'
+      - 'kernel/**'
+      - 'userspace/**'
+      - 'external/BuiltZygisk'
+      - 'external/BuiltZygisk/**'
+      - '.gitmodules'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+  workflow_dispatch:
+
+jobs:
+
+  # Pull requests are signed with a throwaway key so a PR can never produce an
+  # APK that looks like a release build. The job runs on every event (an `if:`
+  # here would make the whole reusable chain un-runnable); the steps are gated.
+  generate-key:
+    runs-on: ubuntu-latest
+    outputs:
+      expected_size: ${{ steps.extract.outputs.expected_size }}
+      expected_hash: ${{ steps.extract.outputs.expected_hash }}
+      keystore: ${{ steps.gen.outputs.keystore }}
+      keystore_password: ${{ steps.gen.outputs.keystore_password }}
+      key_password: ${{ steps.gen.outputs.key_password }}
+    steps:
+      # Runs on every event and always writes the outputs: a skipped step leaves
+      # the keys absent, and jobs that reference needs.generate-key.outputs.*
+      # then fail to plan ("task generate-key has no output expected_size").
+      - name: Generate temporary keystore
+        id: gen
+        run: |
+          set -eux
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            echo "keystore=" >> "$GITHUB_OUTPUT"
+            echo "keystore_password=" >> "$GITHUB_OUTPUT"
+            echo "key_password=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          KEYSTORE_PASSWORD=$(openssl rand -hex 32)
+          KEY_PASSWORD=$(openssl rand -hex 32)
+
+          echo "keystore_password=$KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+          echo "key_password=$KEY_PASSWORD" >> "$GITHUB_OUTPUT"
+
+          keytool -genkeypair \
+            -alias pr-key \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -dname "CN=KernelSU PR Build" \
+            -storetype JKS \
+            -keystore pr-key.jks
+
+          echo "keystore=$(base64 -w 0 pr-key.jks)" >> "$GITHUB_OUTPUT"
+
+      - name: Extract certificate hash and size
+        id: extract
+        env:
+          STORE_PASS: ${{ steps.gen.outputs.keystore_password }}
+        run: |
+          set -eux
+          if [ "${GITHUB_EVENT_NAME}" != "pull_request" ]; then
+            echo "expected_size=" >> "$GITHUB_OUTPUT"
+            echo "expected_hash=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          keytool -exportcert \
+            -alias pr-key \
+            -keystore pr-key.jks \
+            -storepass "$STORE_PASS" \
+            -file pr-cert.der
+
+          SIZE_DEC=$(stat -c%s pr-cert.der)
+          SIZE_HEX=$(printf '0x%04x' "$SIZE_DEC")
+          echo "expected_size=$SIZE_HEX" >> "$GITHUB_OUTPUT"
+
+          HASH=$(sha256sum pr-cert.der | awk '{print $1}')
+          echo "expected_hash=$HASH" >> "$GITHUB_OUTPUT"
+
+          echo "Certificate size: $SIZE_HEX ($SIZE_DEC bytes)"
+          echo "Certificate hash: $HASH"
+
+  determine-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ secrets.CHECKOUT_TOKEN || vars.CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: /ci/tools/bin/ci-checkout
+
+      - name: Calculate version code
+        id: version
+        run: |
+          set -eux
+          COMMIT_COUNT=$(git rev-list --count refs/remotes/origin/main)
+          VERSION_CODE=$((30000 + COMMIT_COUNT + 996))
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "KernelSU version code: $VERSION_CODE (main commits: $COMMIT_COUNT)"
+
+      # The run page lists jobs but draws no dependencies (forgejo#12717), so the
+      # shape is written where Forgejo 17 does render it: the job summary.
+      - name: Write the pipeline graph
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_summary_graph "流水线" \
+            generate-key:build-lkm \
+            determine-version:build-lkm \
+            build-lkm:build-ksud \
+            build-ksuinit:build-ksud \
+            build-builtzygisk:build-ksud \
+            build-ksud:manager \
+            generate-key:manager \
+            manager:publish
+
+  build-lkm:
+    needs: [generate-key, determine-version]
+    uses: ./.github/workflows/build-lkm.yml
+    with:
+      expected_size: ${{ needs.generate-key.outputs.expected_size || '' }}
+      expected_hash: ${{ needs.generate-key.outputs.expected_hash || '' }}
+      version_code: ${{ needs.determine-version.outputs.version_code }}
+      release_build: false
+    # ddk-lkm archives its .ko files on Codeberg, so the token has to reach it.
+    secrets: inherit
+
+  build-ksuinit:
+    uses: ./.github/workflows/ksuinit.yml
+    secrets: inherit
+
+  build-builtzygisk:
+    uses: ./.github/workflows/builtzygisk.yml
+    secrets: inherit
+
+  build-ksud:
+    needs: [build-lkm, build-ksuinit, build-builtzygisk]
+    uses: ./.github/workflows/ksud.yml
+    with:
+      pack_lkm: true
+      pack_ksuinit: true
+      pack_builtzygisk: true
+    secrets: inherit
+
+  manager:
+    needs: [generate-key, build-ksud]
+    uses: ./.github/workflows/manager.yml
+    with:
+      artifacts_run: ''
+      keystore: ${{ needs.generate-key.outputs.keystore }}
+      keystore_password: ${{ needs.generate-key.outputs.keystore_password }}
+      key_password: ${{ needs.generate-key.outputs.key_password }}
+      release_build: false
+    secrets: inherit
+
+  # Rolling release + Telegram. Pull requests pass publish=false so the reusable
+  # workflow skips signing and uploading entirely.
+  publish:
+    needs: manager
+    uses: ./.github/workflows/publish.yml
+    with:
+      publish: ${{ github.event_name != 'pull_request' }}
+    secrets: inherit

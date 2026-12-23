@@ -29,7 +29,12 @@
 #define DYNAMIC_MANAGER_FILE "/data/adb/ksu/.dynamic_managers"
 #define DYNAMIC_MANAGER_MAGIC 0x4d534b44
 #define DYNAMIC_MANAGER_VERSION 1
-#define DYNAMIC_MANAGER_MAX_CERT_SIZE 1024
+/*
+ * Registration and verification must agree on the certificate ceiling,
+ * otherwise an entry can be accepted here and then never verify because
+ * check_block() refuses to read its certificate.
+ */
+#define DYNAMIC_MANAGER_MAX_CERT_SIZE KSU_APK_CERT_MAX_SIZE
 
 struct dynamic_manager_state {
     __u32 magic;
@@ -101,8 +106,8 @@ bool ksu_manager_package_authorized(const char *package, uid_t uid)
     int index;
     bool found = false;
 
-    if (ksu_manager_appid != KSU_INVALID_APPID &&
-        ksu_manager_appid == uid % KSU_PER_USER_RANGE)
+    if (likely(ksu_is_manager_appid_valid()) &&
+        ksu_get_manager_appid() == uid % KSU_PER_USER_RANGE)
         return true;
     read_lock(&dynamic_manager_lock);
     if (READ_ONCE(dynamic_manager_enabled)) {
@@ -135,7 +140,7 @@ bool ksu_manager_uid_authorized(uid_t uid)
 {
     uid_t appid = uid % KSU_PER_USER_RANGE;
 
-    if (ksu_manager_appid != KSU_INVALID_APPID && ksu_manager_appid == appid)
+    if (likely(ksu_is_manager_appid_valid()) && ksu_get_manager_appid() == appid)
         return true;
     return ksu_manager_enabled() && ksu_dynamic_manager_uid_registered(uid);
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text as MaterialText
@@ -49,6 +50,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.LocalUiMode
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.component.material.ExpressiveDialog
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.util.AppearanceOverlayStore
 import com.sukisu.nova.ui.util.toOverlayColorString
 import kotlin.math.roundToInt
@@ -376,16 +378,16 @@ private fun HexColorField(
     isError: Boolean,
     miuix: Boolean,
 ) {
+    val fieldState = rememberControlledTextFieldState(value, onValueChange)
     if (miuix) {
         MiuixTextField(
-            value = value,
-            onValueChange = onValueChange,
+            state = fieldState,
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { onFocusChange(it.isFocused) },
             label = stringResource(R.string.appearance_picker_hex),
             useLabelAsPlaceholder = true,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             textStyle = MiuixTheme.textStyles.main.copy(fontFamily = FontFamily.Monospace),
             keyboardOptions = KeyboardOptions(
                 capitalization = KeyboardCapitalization.Characters,

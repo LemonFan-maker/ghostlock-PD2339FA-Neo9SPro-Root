@@ -10,11 +10,52 @@ use anyhow::{Context, Result};
 use log::{error, info, warn};
 use std::{path::Path, time::Instant};
 
+fn request_fastbootd_reboot() -> bool {
+    // Android init uses bootloader fastboot when dynamic partitions are disabled
+    if !matches!(
+        utils::getprop("ro.boot.dynamic_partitions").as_deref(),
+        Some("1" | "y" | "yes" | "on" | "true")
+    ) {
+        info!("fastbootd rescue skipped: dynamic partitions are not enabled");
+        return false;
+    }
+
+    // SAFETY: Both C strings are NUL-terminated and valid for this call
+    let ret = unsafe {
+        libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
+    };
+    if ret != 0 {
+        warn!("failed to request fastbootd reboot ({ret}), continue normal boot");
+        return false;
+    }
+
+    info!("fastbootd rescue requested, rebooting through Android init");
+    true
+}
+
 /// Run a built-in Zygisk boot step. A failure is logged, never propagated: a broken
 /// built-in Zygisk must not abort the module stage.
 fn builtin_zygisk_step(step: &str, action: impl FnOnce() -> Result<()>) {
     if let Err(e) = action() {
         warn!("built-in Zygisk {step} failed: {e}");
+    }
+}
+
+/// Re-render the SuSFS auto-start module from the saved config when it is
+/// enabled. Called before any stage script runs so a ksud upgrade or a config
+/// change made through the CLI takes effect on this boot instead of waiting
+/// for the manager to reinstall the module.
+// Host clippy sees the cfg'd-out body as empty and suggests `const`; the
+// aarch64 build calls runtime config/module helpers, so it cannot be const.
+#[allow(clippy::missing_const_for_fn)]
+pub fn refresh_susfs_auto_start_module() {
+    #[cfg(target_arch = "aarch64")]
+    if crate::susfs_config::get(crate::susfs_config::keys::KEY_AUTO_START_ENABLED)
+        .is_ok_and(|value| value == "true")
+        && crate::susfs_module::is_module_installed()
+        && let Err(e) = crate::susfs_module::install_module()
+    {
+        warn!("refresh SuSFS auto-start module failed: {e}");
     }
 }
 
@@ -25,6 +66,10 @@ pub fn on_post_fs_data() -> Result<()> {
     }
 
     ksucalls::report_post_fs_data();
+
+    if ksucalls::check_kernel_fastbootd() && request_fastbootd_reboot() {
+        return Ok(());
+    }
 
     // Start before safe-mode/module early returns; expired leases survive reboot.
     if let Err(e) = crate::temporary_root::start() {
@@ -125,8 +170,11 @@ pub fn on_post_fs_data() -> Result<()> {
 
     #[cfg(target_arch = "aarch64")]
     if let Err(e) = kpm::booted_load() {
-        warn!("KPM: Failed to start KPM watcher: {e}");
+        warn!("KPM: boot load failed: {e}");
     }
+
+    // Load loose kernel modules owned by `ksud kmod` before module scripts run.
+    crate::kmod::boot_load(crate::kmod::BootStage::PostFsData);
 
     // A disabled built-in kept its files for the rest of the session so a running
     // monitor was not disturbed; this boot is where they go.
@@ -139,6 +187,10 @@ pub fn on_post_fs_data() -> Result<()> {
     if let Err(e) = metamodule::exec_stage_script("post-fs-data", wait) {
         warn!("exec metamodule post-fs-data script failed: {e}");
     }
+
+    // Refresh the auto-start module from the current config before its own
+    // post-fs-data.sh runs.
+    refresh_susfs_auto_start_module();
 
     // exec modules post-fs-data scripts
     if let Err(e) = crate::module::exec_stage_script("post-fs-data", wait) {
@@ -232,6 +284,11 @@ pub fn on_services() {
     // being started right now, and a `ctl rearm` would race the fork injection it is
     // already performing. The late attach belongs to boot completed.
     builtin_zygisk_step("monitor", crate::builtin_zygisk::ensure_monitor);
+    crate::kmod::boot_load(crate::kmod::BootStage::Service);
+    #[cfg(target_arch = "aarch64")]
+    if let Err(e) = kpm::boot_load_stage(crate::kpm::KpmBootStage::Service) {
+        warn!("KPM: service load failed: {e}");
+    }
     run_stage("service", ScriptWait::NoWait);
 }
 

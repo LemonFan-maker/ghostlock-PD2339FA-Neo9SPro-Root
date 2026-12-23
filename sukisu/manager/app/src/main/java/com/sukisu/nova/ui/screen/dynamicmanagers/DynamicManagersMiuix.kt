@@ -65,6 +65,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.AppIconImage
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
@@ -88,9 +89,10 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -125,7 +127,7 @@ internal fun DynamicManagersMiuix(
                     color = barColor,
                     title = customText(CustomTextKey.PAGE_DYNAMIC_MANAGERS),
                     navigationIcon = {
-                        IconButton(onClick = actions.onBack) {
+                        GlassIconButton(onClick = actions.onBack) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 tint = colorScheme.onSurface,
@@ -290,9 +292,9 @@ internal fun DynamicManagersMiuix(
                                 contentDescription = null,
                             )
                         }
+                        val searchFieldState = rememberControlledTextFieldState(searchQuery) { searchQuery = it }
                         TextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            state = searchFieldState,
                             label = stringResource(R.string.search_apps),
                             useLabelAsPlaceholder = true,
                             modifier = Modifier

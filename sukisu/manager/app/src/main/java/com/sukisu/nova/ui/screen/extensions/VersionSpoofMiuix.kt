@@ -1,8 +1,11 @@
 package com.sukisu.nova.ui.screen.extensions
 
+import com.sukisu.nova.ui.component.miuix.TopAppBar
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -21,6 +24,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.util.CustomTextKey
 import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalEnableBlur
@@ -28,8 +32,10 @@ import com.sukisu.nova.ui.util.BlurredBar
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -48,13 +54,13 @@ internal fun VersionSpoofMiuix(s: VersionSpoofState, a: VersionSpoofActions, ver
                 title = customText(CustomTextKey.EXTENSION_VERSION_SPOOF),
                 color = barColor,
                 navigationIcon = {
-                    IconButton(onClick = a.onBack) {
+                    GlassIconButton(onClick = a.onBack) {
                         val layoutDirection = LocalLayoutDirection.current
                         Icon(
                             modifier = Modifier.graphicsLayer {
                                 if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                             },
-                            imageVector = MiuixIcons.Back,
+                            imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                             contentDescription = null,
                             tint = MiuixTheme.colorScheme.onBackground,
                         )
@@ -153,7 +159,8 @@ private fun MiuixVersionSection(title: Int, content: @Composable ColumnScope.() 
 @Composable
 private fun MiuixVersionField(value: String, change: (String) -> Unit, label: Int, original: String, enabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        TextField(value, change, label = stringResource(label), enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
+        val fieldState = rememberControlledTextFieldState(value, change)
+        TextField(state = fieldState, label = stringResource(label), enabled = enabled, lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth())
         SelectionContainer { Text(stringResource(R.string.version_spoof_original_value, original),
             style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceVariantSummary) }
     }

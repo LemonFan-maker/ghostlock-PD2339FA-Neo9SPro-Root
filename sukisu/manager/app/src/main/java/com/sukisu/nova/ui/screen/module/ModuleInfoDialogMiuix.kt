@@ -44,7 +44,8 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.textStyles
@@ -258,7 +259,7 @@ private fun ModuleInfoRowMiuix(
                     minWidth = 36.dp,
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Copy,
+                        imageVector = MiuixIcons.Symbol.Copy.toImageVector(),
                         contentDescription = stringResource(R.string.module_info_copy),
                         modifier = Modifier.size(18.dp),
                         tint = colorScheme.primary,

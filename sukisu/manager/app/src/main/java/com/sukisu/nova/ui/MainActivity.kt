@@ -16,7 +16,11 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -26,6 +30,10 @@ import com.sukisu.nova.ui.theme.LocalAppBackgroundBackdrop
 import com.sukisu.nova.ui.theme.LocalAppSettings
 import com.sukisu.nova.ui.theme.MaterialExpressivePalette
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
+import com.sukisu.nova.ui.theme.LocalBackgroundScrim
+import com.sukisu.nova.ui.theme.LocalDynamicWallpaperActive
+import com.sukisu.nova.ui.theme.LocalDynamicWallpaperFrame
+import com.sukisu.nova.ui.theme.LocalDynamicWallpaperFrameBackdrop
 import com.sukisu.nova.ui.theme.LocalCardBackgroundAlpha
 import com.sukisu.nova.ui.theme.appearanceImageEffects
 import java.io.File
@@ -51,25 +59,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
@@ -78,15 +94,24 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import com.sukisu.nova.Natives
+import com.sukisu.nova.ui.component.background.DynamicWallpaperBackground
+import com.sukisu.nova.ui.component.background.DynamicWallpaperFit
+import com.sukisu.nova.ui.component.background.DynamicWallpaperTransform
 import com.sukisu.nova.ui.component.bottombar.BottomBar
 import com.sukisu.nova.ui.component.bottombar.MainPagerState
 import com.sukisu.nova.ui.component.bottombar.NavigationBadgeState
-import com.sukisu.nova.ui.component.bottombar.SideRail
+import com.sukisu.nova.ui.component.bottombar.NavigationRailMaterial
+import com.sukisu.nova.ui.component.bottombar.NavigationRailMiuix
+import com.sukisu.nova.ui.component.bottombar.WithMiuixPageRailInsets
+import com.sukisu.nova.ui.component.bottombar.rememberMiuixNavigationRailState
+import com.sukisu.nova.ui.component.dialog.GlassModalFocusHost
+import com.sukisu.nova.ui.component.miuix.GlassMenuHost
 import com.sukisu.nova.ui.component.bottombar.rememberMainPagerState
+import com.sukisu.nova.ui.component.bottombar.rememberMaterialNavigationRailState
 import com.sukisu.nova.ui.component.bottombar.useNavigationRail
 import com.sukisu.nova.ui.kernelFlash.KernelFlashScreen
 import com.sukisu.nova.ui.navigation3.IntentDispatcher
@@ -95,6 +120,7 @@ import com.sukisu.nova.ui.navigation3.Navigator
 import com.sukisu.nova.ui.navigation3.Route
 import com.sukisu.nova.ui.navigation3.rememberNavigator
 import com.sukisu.nova.ui.screen.about.AboutScreen
+import com.sukisu.nova.ui.screen.updatesources.UpdateSourcesScreen
 import com.sukisu.nova.ai.api.AiFeatureBridge
 import com.sukisu.nova.ai.host.ManagerAiTarget
 import com.sukisu.nova.ui.screen.appicon.AppIconScreen
@@ -105,6 +131,7 @@ import com.sukisu.nova.ui.screen.themestore.ThemeStoreSourcesScreen
 import com.sukisu.nova.ui.util.LocalCustomTexts
 import com.sukisu.nova.ui.screen.appprofile.AppProfileScreen
 import com.sukisu.nova.ui.screen.backgroundcrop.BackgroundCropScreen
+import com.sukisu.nova.ui.screen.dynamicwallpaper.DynamicWallpaperScreen
 import com.sukisu.nova.ui.screen.colorpalette.AdaptiveThemeBuilderScreen
 import com.sukisu.nova.ui.screen.colorpalette.ColorPaletteScreen
 import com.sukisu.nova.ui.screen.appearanceoverlay.AppearanceOverlayScreen
@@ -116,7 +143,8 @@ import com.sukisu.nova.ui.screen.executemoduleaction.ExecuteModuleActionScreen
 import com.sukisu.nova.ui.screen.flash.FlashScreen
 import com.sukisu.nova.ui.screen.home.HomePager
 import com.sukisu.nova.ui.screen.install.InstallScreen
-import com.sukisu.nova.ui.screen.kernelmodules.KernelModulesScreen
+import com.sukisu.nova.ui.screen.kernelmodules.KernelModuleInstallerScreen
+import com.sukisu.nova.ui.screen.kpm.KpmDetailScreen
 import com.sukisu.nova.ui.screen.kpm.KpmScreen
 import com.sukisu.nova.ui.screen.module.ModulePager
 import com.sukisu.nova.ui.screen.modulerepo.ModuleRepoDetailScreen
@@ -146,6 +174,7 @@ import com.sukisu.nova.ui.util.LocaleHelper
 import com.sukisu.nova.ui.util.ThemeTrialManager
 import com.sukisu.nova.ui.util.getSuperuserCount
 import com.sukisu.nova.ui.util.install
+import com.sukisu.nova.ui.util.LocalPageBackdrop
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
 import com.sukisu.nova.ui.util.rememberContentReady
 import com.sukisu.nova.ui.viewmodel.MainActivityViewModel
@@ -156,12 +185,12 @@ import com.sukisu.nova.ui.viewmodel.SuperUserViewModel
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
-import top.yukonga.miuix.kmp.shader.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PagerGestureNestedScrollConnection
 import top.yukonga.miuix.kmp.utils.PagerInterceptionMode
@@ -197,6 +226,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val viewModel = viewModel<MainActivityViewModel>()
+            val moduleViewModel = viewModel<ModuleViewModel>()
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val selectedMainPage by viewModel.selectedMainPage.collectAsStateWithLifecycle()
             val appSettings = uiState.appSettings
@@ -250,8 +280,67 @@ class MainActivity : ComponentActivity() {
             val appBackgroundBackdrop = rememberLayerBackdrop()
             // The progressive blur covers both shells and works regardless of the plain bar blur.
             val progressiveBlurActive = uiState.enableProgressiveBlur && isRuntimeShaderSupported()
+            // The dynamic renderer can fail (codec or GPU); fall back to the static poster
+            // until the user picks another file.
+            var dynamicWallpaperFailed by remember(
+                uiState.dynamicWallpaperPath,
+                uiState.dynamicWallpaperUpdatedAt,
+            ) {
+                mutableStateOf(false)
+            }
+            val hasDynamicWallpaper = uiState.dynamicWallpaperPath.isNotEmpty() && !dynamicWallpaperFailed
+            // Capture only a still custom background for the bar blur. A live WebView must never
+            // enter a Compose backdrop layer: some MIUI/HyperOS WebViews crash while their surface
+            // is recorded (before the first frame), and because the background is persisted the app
+            // restarts in a loop. A dynamic wallpaper is handled through frame snapshots instead
+            // (see frameBackdropActive below), not through this capture.
             val captureAppBackground = uiState.customBackgroundUri.isNotEmpty() &&
+                !hasDynamicWallpaper &&
                 ((uiMode == UiMode.Miuix && uiState.enableBlur) || progressiveBlurActive)
+            // A live dynamic WebView can never enter a backdrop layer (vendor WebViews crash
+            // while their surface is recorded), so the renderer exports small frame snapshots.
+            // Bars sample those from a record-only layer that paints nothing on screen.
+            val frameBackdropActive = hasDynamicWallpaper &&
+                ((uiMode == UiMode.Miuix && uiState.enableBlur) || progressiveBlurActive)
+            val dynamicFrame = remember { mutableStateOf<ImageBitmap?>(null) }
+            val hasDynamicFrame by remember {
+                derivedStateOf { dynamicFrame.value != null }
+            }
+            val dynamicFrameScrim = when (val scrimPercent = uiState.customBackgroundScrimPercent) {
+                0 -> null
+                in Int.MIN_VALUE..-1 -> Color.Black.copy(alpha = -scrimPercent / 100f)
+                else -> Color.White.copy(alpha = scrimPercent / 100f)
+            }
+            val dynamicFrameScrimState = rememberUpdatedState(dynamicFrameScrim)
+            val dynamicFrameOnDraw = remember<ContentDrawScope.() -> Unit> {
+                {
+                    val frame = dynamicFrame.value
+                    val width = size.width.roundToInt()
+                    val height = size.height.roundToInt()
+                    if (frame != null && width > 0 && height > 0) {
+                        // The snapshot has the renderer canvas aspect (the full window), so
+                        // stretching it over the layer reproduces what sits behind the bars.
+                        drawImage(
+                            image = frame,
+                            dstSize = IntSize(width, height),
+                        )
+                        dynamicFrameScrimState.value?.let { scrim -> drawRect(scrim) }
+                    }
+                }
+            }
+            val dynamicFrameBackdrop = rememberLayerBackdrop()
+            // A replaced wallpaper must not keep showing the previous video's frozen frame.
+            LaunchedEffect(uiState.dynamicWallpaperPath, uiState.dynamicWallpaperUpdatedAt) {
+                dynamicFrame.value = null
+            }
+            val effectiveBackgroundPath = uiState.customBackgroundUri.ifEmpty {
+                uiState.dynamicWallpaperPath
+            }
+            // A GPU context loss or a transient decoder failure should not disable the
+            // wallpaper for the rest of the process lifetime.
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                if (dynamicWallpaperFailed) dynamicWallpaperFailed = false
+            }
 
             val themedAppSettings = remember(appSettings, uiState.keyColorOverride) {
                 uiState.keyColorOverride?.let { appSettings.copy(keyColor = it) } ?: appSettings
@@ -276,14 +365,19 @@ class MainActivity : ComponentActivity() {
                 LocalEnableFloatingBottomBarBlur provides uiState.enableFloatingBottomBarBlur,
                 LocalEnableNavigationBadge provides uiState.enableNavigationBadge,
                 LocalModuleDescriptionMaxLines provides uiState.moduleDescriptionMaxLines,
-                LocalBackgroundImagePath provides uiState.customBackgroundUri,
+                LocalBackgroundImagePath provides effectiveBackgroundPath,
+                LocalDynamicWallpaperActive provides hasDynamicWallpaper,
                 LocalAppBackgroundBackdrop provides appBackgroundBackdrop.takeIf { captureAppBackground },
+                LocalDynamicWallpaperFrameBackdrop provides dynamicFrameBackdrop.takeIf {
+                    frameBackdropActive && hasDynamicFrame
+                },
+                LocalDynamicWallpaperFrame provides dynamicFrame,
+                LocalBackgroundScrim provides dynamicFrameScrim,
                 LocalCardBackgroundAlpha provides (uiState.cardBackgroundAlphaPercent / 100f),
                 LocalUiMode provides uiMode,
                 LocalCustomTexts provides uiState.customTexts,
             ) {
                 KernelSUTheme(appSettings = themedAppSettings, uiMode = uiMode) {
-                    IntentDispatcher(intentChannel = intentChannel)
                     val swipeDismiss = if (uiState.enableSwipeDismiss) {
                         if (LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) {
                             NavSwipeDirection.RightToLeft
@@ -295,21 +389,29 @@ class MainActivity : ComponentActivity() {
                     }
                     val flashRoute = navigator.current() as? Route.Flash
                     var flashBackEnabled by remember(flashRoute) { mutableStateOf(false) }
+                    val actionRoute = navigator.current() as? Route.ExecuteModuleAction
+                    var actionBackEnabled by remember(actionRoute) { mutableStateOf(false) }
                     val scriptRunRoute = navigator.current() as? Route.ScriptRun
                     var scriptRunBackEnabled by remember(scriptRunRoute) { mutableStateOf(true) }
+                    val kernelFlashRoute = navigator.current() as? Route.KernelFlash
+                    var kernelFlashBackEnabled by remember(kernelFlashRoute) { mutableStateOf(false) }
                     // Read here, not inside the NavDisplay builder: NavDisplay only rebuilds its entries
                     // (and their swipeDismiss) when the builder lambda changes, so it must capture the value.
+                    val actionSwipeDismiss = if (actionBackEnabled) swipeDismiss else NavSwipeDirection.None
                     val scriptRunSwipeDismiss = if (scriptRunBackEnabled) swipeDismiss else NavSwipeDirection.None
+                    val kernelFlashSwipeDismiss = if (kernelFlashBackEnabled) swipeDismiss else NavSwipeDirection.None
                     val mainScreenEntry = @Composable {
                         MainScreen(
                             initialPage = selectedMainPage,
+                            moduleViewModel = moduleViewModel,
                             pagerInterceptionMode = uiState.pagerInterceptionMode,
                             onPageChanged = viewModel::setSelectedMainPage,
                         )
                     }
 
                     val navDisplay = @Composable {
-                        val backgroundActive = uiState.customBackgroundUri.isNotEmpty()
+                        val backgroundActive = uiState.customBackgroundUri.isNotEmpty() ||
+                            uiState.dynamicWallpaperPath.isNotEmpty()
                         NavDisplay(
                             backStack = navigator.backStack,
                             transition = if (backgroundActive) {
@@ -338,6 +440,9 @@ class MainActivity : ComponentActivity() {
                             }) {
                             entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.About>(swipeDismiss = swipeDismiss) { AboutScreen() }
+                            entry<Route.UpdateSources>(swipeDismiss = swipeDismiss) {
+                                MaterialExpressivePalette { UpdateSourcesScreen() }
+                            }
                             entry<Route.Sulog>(swipeDismiss = swipeDismiss) { SulogScreen() }
                             entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { key -> ColorPaletteScreen(key.section, key.importUri) }
                             entry<Route.AppearanceOverlay>(swipeDismiss = swipeDismiss) {
@@ -372,11 +477,19 @@ class MainActivity : ComponentActivity() {
                             entry<Route.BackgroundCrop>(swipeDismiss = NavSwipeDirection.None) { key ->
                                 BackgroundCropScreen(key.sourcePath)
                             }
+                            entry<Route.DynamicWallpaper>(swipeDismiss = NavSwipeDirection.None) { key ->
+                                DynamicWallpaperScreen(card = key.card)
+                            }
                             entry<Route.AppProfileTemplate>(swipeDismiss = swipeDismiss) { AppProfileTemplateScreen() }
                             entry<Route.TemplateEditor>(swipeDismiss = swipeDismiss) { key -> TemplateEditorScreen(key.template, key.readOnly) }
                             entry<Route.AppProfile>(swipeDismiss = swipeDismiss) { key -> AppProfileScreen(key.uid) }
-                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen() }
-                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key -> ModuleRepoDetailScreen(key.module) }
+                            entry<Route.ModuleRepo>(swipeDismiss = swipeDismiss) { ModuleRepoScreen(moduleViewModel) }
+                            entry<Route.ModuleRepoDetail>(swipeDismiss = swipeDismiss) { key ->
+                                ModuleRepoDetailScreen(
+                                    key.module,
+                                    moduleViewModel
+                                )
+                            }
                             entry<Route.Install>(swipeDismiss = swipeDismiss) { key -> InstallScreen(preselectedKernelUri = key.preselectedKernelUri) }
                             entry<Route.Flash>(swipeDismiss = if (flashBackEnabled) swipeDismiss else NavSwipeDirection.None) { key ->
                                 FlashScreen(
@@ -384,12 +497,19 @@ class MainActivity : ComponentActivity() {
                                     onBackEnabledChange = { enabled ->
                                         if (navigator.current() == key) flashBackEnabled = enabled
                                     },
+                                    onModuleFlashFinished = {
+                                        moduleViewModel.markNeedRefresh()
+                                        moduleViewModel.fetchModuleList()
+                                    },
                                 )
                             }
-                            entry<Route.ExecuteModuleAction>(swipeDismiss = swipeDismiss) { key ->
+                            entry<Route.ExecuteModuleAction>(swipeDismiss = actionSwipeDismiss) { key ->
                                 ExecuteModuleActionScreen(
                                     key.moduleId,
-                                    key.fromShortcut
+                                    key.fromShortcut,
+                                    onBackEnabledChange = { enabled ->
+                                        if (navigator.current() == key) actionBackEnabled = enabled
+                                    },
                                 )
                             }
                             entry<Route.ScriptRun>(swipeDismiss = scriptRunSwipeDismiss) { key ->
@@ -404,19 +524,27 @@ class MainActivity : ComponentActivity() {
                             entry<Route.SuperUser>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.Module>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
                             entry<Route.Settings>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
-                            entry<Route.KernelFlash>(swipeDismiss = swipeDismiss)  { key ->
+                            entry<Route.KernelFlash>(swipeDismiss = kernelFlashSwipeDismiss)  { key ->
                                     KernelFlashScreen(
                                         key.kernelUri,
                                         key.selectedSlot,
                                         key.kpmPatchEnabled,
-                                        key.kpmUndoPatch
+                                        key.kpmUndoPatch,
+                                        key.kpmModuleEnabled,
+                                        key.kpmModuleUri,
+                                        onBackEnabledChange = { enabled ->
+                                            if (navigator.current() == key) kernelFlashBackEnabled = enabled
+                                        },
                                     )
                                 }
-                                entry<Route.Kpm>(swipeDismiss = swipeDismiss)  { KpmScreen() }
+                                entry<Route.Kpm>(swipeDismiss = swipeDismiss)  { KpmScreen(navigator) }
+                                entry<Route.KpmModuleDetail>(swipeDismiss = swipeDismiss) { key ->
+                                    KpmDetailScreen(navigator, key.moduleId)
+                                }
                                 entry<Route.SuSFS>(swipeDismiss = swipeDismiss)  { key -> SuSFSScreen(key.tab) }
                                 entry<Route.Tool>(swipeDismiss = swipeDismiss)  { ToolsScreen() }
                                 entry<Route.UmountManager>(swipeDismiss = swipeDismiss)  { UmountManagerScreen() }
-                                entry<Route.KernelModules>(swipeDismiss = swipeDismiss)  { KernelModulesScreen() }
+                                entry<Route.KernelModules>(swipeDismiss = swipeDismiss)  { KernelModuleInstallerScreen() }
                                 entry<Route.DynamicManagers>(swipeDismiss = swipeDismiss) { DynamicManagersScreen() }
                                 entry<Route.Extensions>(swipeDismiss = swipeDismiss) { ExtensionsScreen() }
                                 entry<Route.CpuSpoof>(swipeDismiss = swipeDismiss) { CpuSpoofScreen() }
@@ -464,6 +592,9 @@ class MainActivity : ComponentActivity() {
 
                     var appContentReady by remember { mutableStateOf(false) }
                     var splashDismissed by remember { mutableStateOf(false) }
+                    // The preview page runs its own renderer for the candidate file. Mute the app
+                    // renderer while it is open so two video soundtracks never play at once.
+                    val dynamicPreviewOpen = navigator.current() is Route.DynamicWallpaper
 
                     SideEffect {
                         if (!appContentReady) appContentReady = true
@@ -472,50 +603,126 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        val hasCustomBackground = uiState.customBackgroundUri.isNotEmpty()
+                        val hasStaticBackground = uiState.customBackgroundUri.isNotEmpty()
+                        val hasCustomBackground = hasStaticBackground || hasDynamicWallpaper
                         val backgroundBlurRadius = (
                             ImageStorage.BACKGROUND_BLUR_MAX_RADIUS_DP * uiState.customBackgroundBlurPercent / 100f
                         ).dp
                         val backgroundEffects = themedAppSettings.appearance?.background
-                        Crossfade(
-                            modifier = if (captureAppBackground) {
-                                Modifier.layerBackdrop(appBackgroundBackdrop)
-                            } else {
-                                Modifier
-                            },
-                            targetState = uiState.customBackgroundUri to uiState.customBackgroundUpdatedAt,
-                            label = "global_background",
-                        ) { (path, _) ->
-                            if (path.isNotEmpty()) {
-                                val context = LocalContext.current
-                                val stamp = File(path).lastModified()
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(File(path))
-                                        .crossfade(true)
-                                        .memoryCacheKey("$path@$stamp")
-                                        .diskCacheKey("$path@$stamp")
-                                        .build(),
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
+                        // A dynamic video covers the still poster; skip its full-screen blur and
+                        // shader effects. They would only add GPU layers (and driver pressure)
+                        // underneath a live WebView, which is exactly what vendor WebViews are
+                        // fragile about. The dynamic renderer keeps its own blurPercent.
+                        val staticImageEffects = !hasDynamicWallpaper
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            // Records the latest dynamic-wallpaper frame into a layer without
+                            // painting it here. Reading the frame in draw invalidates this node
+                            // whenever a new snapshot arrives, so the layer re-records offscreen.
+                            if (frameBackdropActive) {
+                                Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .then(
-                                            if (backgroundBlurRadius > 0.dp) {
-                                                Modifier.blur(backgroundBlurRadius)
-                                            } else {
-                                                Modifier
-                                            }
-                                        )
-                                        // Sharpen after a blur would just fight the blur, so only
-                                        // apply it while the background is unblurred.
-                                        .appearanceImageEffects(
-                                            backgroundEffects,
-                                            allowSharpen = backgroundBlurRadius <= 0.dp,
-                                        )
+                                        .drawWithContent {
+                                            dynamicFrame.value
+                                            dynamicFrameScrimState.value
+                                            // Draw the snapshot into the recorded layer instead of the
+                                            // backdrop content slot (rc06 dropped it).
+                                            dynamicFrameOnDraw()
+                                            drawContent()
+                                        }
+                                        .layerBackdrop(dynamicFrameBackdrop)
                                 )
+                            }
+                            // The still custom background can be recorded for the bar blur; a
+                            // dynamic wallpaper WebView must stay outside every recorded layer.
+                            // The scrim has to live inside this Box too: the bars sample it as the
+                            // pixels behind them, so leaving it out makes the blurred edge far
+                            // brighter than the darkened background it sits on.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(
+                                        if (captureAppBackground) {
+                                            Modifier.layerBackdrop(appBackgroundBackdrop)
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            ) {
+                                Crossfade(
+                                    targetState = uiState.customBackgroundUri to uiState.customBackgroundUpdatedAt,
+                                    label = "global_background",
+                                ) { [path, _] ->
+                                    if (path.isNotEmpty()) {
+                                        val context = LocalContext.current
+                                        val stamp = File(path).lastModified()
+                                        AsyncImage(
+                                            model = ImageRequest.Builder(context)
+                                                .data(File(path))
+                                                .crossfade(true)
+                                                .memoryCacheKey("$path@$stamp")
+                                                .diskCacheKey("$path@$stamp")
+                                                .build(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(
+                                                    if (staticImageEffects && backgroundBlurRadius > 0.dp) {
+                                                        Modifier.blur(backgroundBlurRadius)
+                                                    } else {
+                                                        Modifier
+                                                    }
+                                                )
+                                                // Sharpen after a blur would just fight the blur, so only
+                                                // apply it while the background is unblurred.
+                                                .appearanceImageEffects(
+                                                    if (staticImageEffects) backgroundEffects else null,
+                                                    allowSharpen = staticImageEffects &&
+                                                        backgroundBlurRadius <= 0.dp,
+                                                )
+                                        )
+                                    }
+                                }
+                                // Delay the WebView until the splash is gone: it avoids fighting the
+                                // splash for the first frame and keeps startup lighter.
+                                if (hasDynamicWallpaper && splashDismissed) {
+                                    key(
+                                        uiState.dynamicWallpaperPath,
+                                        uiState.dynamicWallpaperUpdatedAt,
+                                    ) {
+                                        DynamicWallpaperBackground(
+                                            path = uiState.dynamicWallpaperPath,
+                                            muted = uiState.dynamicWallpaperMuted || dynamicPreviewOpen,
+                                            transform = DynamicWallpaperTransform(
+                                                fit = DynamicWallpaperFit.fromValue(
+                                                    uiState.dynamicWallpaperFit
+                                                ),
+                                                zoom = uiState.dynamicWallpaperZoom,
+                                                offsetX = uiState.dynamicWallpaperOffsetX,
+                                                offsetY = uiState.dynamicWallpaperOffsetY,
+                                            ).sanitized(),
+                                            fps = uiState.dynamicWallpaperFps,
+                                            speed = uiState.dynamicWallpaperSpeed,
+                                            blurPercent = uiState.customBackgroundBlurPercent,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .zIndex(0f),
+                                            onError = { reason ->
+                                                android.util.Log.w("DynamicWallpaper", "background failed: $reason")
+                                                dynamicWallpaperFailed = true
+                                            },
+                                            // Snapshots stay on even without blur: the MD3e search
+                                            // page lives in its own window and repaints the
+                                            // wallpaper from this frame.
+                                            onFrameSnapshot = { frame ->
+                                                dynamicFrame.value = frame.asImageBitmap()
+                                            },
+                                        )
+                                    }
+                                }
                                 val scrimPercent = uiState.customBackgroundScrimPercent
-                                if (scrimPercent != 0) {
+                                if (hasCustomBackground && scrimPercent != 0) {
                                     val scrimColor = if (scrimPercent < 0) {
                                         Color.Black.copy(alpha = -scrimPercent / 100f)
                                     } else {
@@ -524,6 +731,7 @@ class MainActivity : ComponentActivity() {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .zIndex(1f)
                                             .background(scrimColor)
                                     )
                                 }
@@ -533,11 +741,37 @@ class MainActivity : ComponentActivity() {
                         when (uiMode) {
                             UiMode.Material -> androidx.compose.material3.Scaffold(
                                 containerColor = if (hasCustomBackground) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
-                            ) { navDisplay() }
+                            ) {
+                                navDisplay()
+                                IntentDispatcher(intentChannel = intentChannel)
+                            }
 
-                            UiMode.Miuix -> Scaffold(
-                                containerColor = if (hasCustomBackground) Color.Transparent else MiuixTheme.colorScheme.surface
-                            ) { navDisplay() }
+                            UiMode.Miuix -> {
+                                // Glass dialogs, menus and search sample the page they cover; the
+                                // capture has to wrap the navigation host or the frost is empty.
+                                val pageBackdrop = rememberBlurBackdrop(uiState.enableBlur)
+                                Scaffold(
+                                    containerColor = if (hasCustomBackground) Color.Transparent else MiuixTheme.colorScheme.surface
+                                ) {
+                                    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
+                                        GlassModalFocusHost(activeDestination = navigator.current()) {
+                                            GlassMenuHost {
+                                                Box(
+                                                    Modifier.then(
+                                                        if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier
+                                                    )
+                                                ) {
+                                                    navDisplay()
+                                                }
+                                            }
+                                            // Keep IntentDispatcher inside Scaffold, LocalPageBackdrop and
+                                            // GlassModalFocusHost so GlassDialog (OverlayDialog) can render,
+                                            // and outside layerBackdrop so the dialog does not sample itself.
+                                            IntentDispatcher(intentChannel = intentChannel)
+                                        }
+                                    }
+                                }
+                            }
                         }
 
                         if (!splashDismissed) {
@@ -566,7 +800,8 @@ val LocalMainPagerState = staticCompositionLocalOf<MainPagerState> { error("Loca
 @Composable
 fun MainScreen(
     initialPage: Int = 0,
-    pagerInterceptionMode: Int = PagerInterceptionMode.CrossAxisInterceptor.ordinal,
+    moduleViewModel: ModuleViewModel,
+    pagerInterceptionMode: Int = PagerInterceptionMode.CrossAxis.ordinal,
     onPageChanged: (Int) -> Unit = {},
 ) {
     val navController = LocalNavigator.current
@@ -575,10 +810,28 @@ fun MainScreen(
     val enableFloatingBottomBar = LocalEnableFloatingBottomBar.current
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
     val useNavigationRail = useNavigationRail(enableFloatingBottomBar)
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { MainPagerConfig.PAGE_COUNT })
+    val railMode = LocalUiMode.current == UiMode.Miuix && Natives.isFullFeatured()
+    val glassRailState = if (useNavigationRail && railMode) rememberMiuixNavigationRailState() else null
+    val materialRailState = if (useNavigationRail && LocalUiMode.current == UiMode.Material && Natives.isFullFeatured()) {
+        rememberMaterialNavigationRailState()
+    } else {
+        null
+    }
+    val railAnimating: (() -> Boolean)? = remember(glassRailState, materialRailState) {
+        when {
+            glassRailState != null -> ({ glassRailState.progress != if (glassRailState.expanded) 1f else 0f })
+            materialRailState != null -> ({ materialRailState.isAnimating })
+            else -> null
+        }
+    }
+    val isFullFeatured = Natives.isFullFeatured()
+    val pagerState = rememberPagerState(
+        initialPage = if (isFullFeatured) initialPage else 0,
+        pageCount = { if (isFullFeatured) MainPagerConfig.PAGE_COUNT else 1 },
+    )
     val mainPagerState = rememberMainPagerState(
         pagerState = pagerState,
-        animatePageChanges = !useNavigationRail,
+        animatePageChanges = { glassRailState?.let { !it.expanded } ?: !useNavigationRail },
     )
     // The AI assistant can request a tab from outside MainScreen; follow the
     // selected page when it changes without a pager gesture.
@@ -587,18 +840,13 @@ fun MainScreen(
             mainPagerState.animateToPage(initialPage)
         }
     }
-    val isFullFeatured = Natives.isFullFeatured()
-    val pagerMode = PagerInterceptionMode.entries.getOrElse(pagerInterceptionMode) {
-        PagerInterceptionMode.Native
+    val pagerMode = PagerInterceptionMode.entries.getOrElse(pagerInterceptionMode) {        PagerInterceptionMode.Native
     }
-    val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxisInterceptor
-    var userScrollEnabled by remember(isFullFeatured) { mutableStateOf(isFullFeatured) }
+    val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxis
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
     val badgeEnabled = enableNavigationBadge && isFullFeatured
-    val moduleViewModel = viewModel<ModuleViewModel>()
     val moduleUiState by moduleViewModel.uiState.collectAsStateWithLifecycle()
-
     val superUserViewModel = viewModel<SuperUserViewModel>()
     val grantedUidCount by remember(superUserViewModel) {
         superUserViewModel.uiState
@@ -606,31 +854,24 @@ fun MainScreen(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(0)
 
-    var startupPreloadStarted by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(isFullFeatured) {
-        if (!isFullFeatured || startupPreloadStarted) {
-            return@LaunchedEffect
-        }
-
-        moduleViewModel.initializePreferences()
-        val moduleState = moduleViewModel.uiState.value
-        if (!moduleState.hasLoaded) {
-            if (!moduleState.isRefreshing) moduleViewModel.fetchModuleList()
-            moduleViewModel.uiState.first { it.hasLoaded }
-        }
-        moduleViewModel.syncModuleUpdateInfo(moduleViewModel.uiState.value.modules)
-
-        val superUserState = superUserViewModel.uiState.value
-        if (!superUserState.hasLoaded) {
-            superUserViewModel.initializePreferences()
-            if (superUserState.isRefreshing) {
-                superUserViewModel.uiState.first { it.hasLoaded }
-            } else {
-                superUserViewModel.loadAppList().join()
+    LifecycleResumeEffect(isFullFeatured, moduleViewModel) {
+        if (isFullFeatured) {
+            val state = moduleViewModel.uiState.value
+            if (!state.hasLoaded && !state.isRefreshing) {
+                moduleViewModel.fetchModuleList()
             }
         }
+        onPauseOrDispose {}
+    }
 
-        startupPreloadStarted = true
+    LaunchedEffect(isFullFeatured, superUserViewModel) {
+        if (isFullFeatured) {
+            val state = superUserViewModel.uiState.value
+            if (!state.hasLoaded && !state.isRefreshing) {
+                superUserViewModel.initializePreferences()
+                superUserViewModel.loadAppList()
+            }
+        }
     }
 
     // Loading the app list just for a badge is too expensive; read the kernel allowlist instead.
@@ -660,24 +901,25 @@ fun MainScreen(
     // a full-screen layer when one of those readers is active.
     val needsStandardMiuixBarBackdrop = uiMode == UiMode.Miuix && !enableFloatingBottomBar &&
         !useNavigationRail
+    // The floating Miuix bar is a glass capsule too, so it needs the same page capture.
+    val needsFloatingMiuixGlass = uiMode == UiMode.Miuix && enableFloatingBottomBar &&
+        !useNavigationRail
     val blurBackdrop = rememberBlurBackdrop(
-        enableBlur = enableBlur && needsStandardMiuixBarBackdrop,
-        allowProgressive = needsStandardMiuixBarBackdrop,
+        enableBlur = enableBlur && (needsStandardMiuixBarBackdrop || needsFloatingMiuixGlass),
+        allowProgressive = needsStandardMiuixBarBackdrop || needsFloatingMiuixGlass,
     )
     // The floating pills (Material bar, Miuix floating bar) sample this pager layer for their
-    // liquid glass and/or progressive blur. Rail layouts show no bottom bar at all.
+    // liquid glass and/or progressive blur. Rail layouts show no bottom bar at all. The Miuix
+    // bar decides the glass on the shader alone (upstream behaviour); the Material bar keeps
+    // the 液态玻璃 switch, so only that mode consults it.
     val needsBottomBarBackdrop = !useNavigationRail &&
         (uiMode == UiMode.Material || enableFloatingBottomBar) &&
-        (enableFloatingBottomBarBlur || enableProgressiveBlur)
+        (enableProgressiveBlur ||
+            (isRuntimeShaderSupported() && (uiMode != UiMode.Material || enableFloatingBottomBarBlur)))
 
-    val backdrop = rememberLayerBackdrop {
-        if (!hasCustomBackground) {
-            drawRect(surfaceColor)
-        } else {
-            drawRect(surfaceColor.copy(alpha = cardAlpha))
-        }
-        drawContent()
-    }
+    val backdrop = rememberLayerBackdrop(
+        backgroundColor = if (hasCustomBackground) surfaceColor.copy(alpha = cardAlpha) else surfaceColor,
+    )
 
     val settledPage = mainPagerState.pagerState.settledPage
     LaunchedEffect(settledPage) {
@@ -695,21 +937,26 @@ fun MainScreen(
         LocalMainPagerState provides mainPagerState
     ) {
         val contentReady = rememberContentReady()
+        val pagerFlingBehavior = flingBehavior(
+            state = mainPagerState.pagerState,
+            snapAnimationSpec = PagerNavigationSpringSpec,
+        )
         val pagerContent = @Composable { bottomInnerPadding: Dp ->
             Box(modifier = if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier) {
                 HorizontalPager(
                     modifier = Modifier
                         .pagerGestureOverride(
                             pagerState = mainPagerState.pagerState,
+                            flingBehavior = pagerFlingBehavior,
                             mode = pagerMode,
-                            enabled = userScrollEnabled,
+                            enabled = isFullFeatured,
                         )
                         // Material always floats its bar, so only the glass/progressive band matters there.
                         .then(if (needsBottomBarBackdrop) Modifier.layerBackdrop(backdrop) else Modifier),
                     state = mainPagerState.pagerState,
                     beyondViewportPageCount = if (contentReady) 3 else 0,
                     overscrollEffect = null,
-                    userScrollEnabled = userScrollEnabled && !interceptPagerGestures,
+                    userScrollEnabled = isFullFeatured && !interceptPagerGestures,
                     pageNestedScrollConnection = if (interceptPagerGestures) {
                         PagerGestureNestedScrollConnection
                     } else {
@@ -718,17 +965,16 @@ fun MainScreen(
                             orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
                         )
                     },
-                    flingBehavior = flingBehavior(
-                        state = mainPagerState.pagerState,
-                        snapAnimationSpec = PagerNavigationSpringSpec,
-                    ),
+                    flingBehavior = pagerFlingBehavior,
                 ) { page ->
                     val isCurrentPage = page == settledPage
-                    when (page) {
-                        0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
-                        1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
-                        2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage)
-                        3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                    MainPagerPage(page, uiMode, railAnimating) {
+                        when (page) {
+                            0 -> if (contentReady || isCurrentPage) HomePager(navController, bottomInnerPadding, isCurrentPage)
+                            1 -> if (contentReady || isCurrentPage) SuperUserPager(navController, bottomInnerPadding, isCurrentPage)
+                            2 -> if (contentReady || isCurrentPage) ModulePager(bottomInnerPadding, isCurrentPage, moduleViewModel)
+                            3 -> if (contentReady || isCurrentPage) SettingPager(navController, bottomInnerPadding, isCurrentPage)
+                        }
                     }
                 }
             }
@@ -744,7 +990,9 @@ fun MainScreen(
                     containerColor = if (hasCustomBackground) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer
                 ) {
                     Row {
-                        SideRail(navigationBadge)
+                        if (materialRailState != null) {
+                            NavigationRailMaterial(navigationBadge, materialRailState)
+                        }
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -758,12 +1006,11 @@ fun MainScreen(
                 UiMode.Miuix -> Scaffold(
                     containerColor = if (hasCustomBackground) Color.Transparent else MiuixTheme.colorScheme.surface
                 ) { _ ->
-                    Row {
-                        SideRail(navigationBadge)
+                    if (glassRailState != null) {
+                        NavigationRailMiuix(navigationBadge, glassRailState) { pagerContent(navBarBottomPadding) }
+                    } else {
                         Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .consumeWindowInsets(startInsets)
+                            modifier = Modifier.consumeWindowInsets(startInsets)
                         ) {
                             pagerContent(navBarBottomPadding)
                         }
@@ -802,6 +1049,49 @@ fun MainScreen(
         }
     }
 }
+
+@Composable
+private fun MainPagerPage(
+    page: Int,
+    uiMode: UiMode,
+    railAnimating: (() -> Boolean)?,
+    content: @Composable () -> Unit,
+) {
+    if (railAnimating == null) {
+        content()
+        return
+    }
+
+    val pagerState = LocalMainPagerState.current.pagerState
+    val freeze = remember(pagerState, page, railAnimating) {
+        derivedStateOf {
+            kotlin.math.abs(page - pagerState.currentPage - pagerState.currentPageOffsetFraction) >= 1f && railAnimating()
+        }
+    }
+    // Update preloaded pages at rest, before the next swipe can expose their old layout.
+    val shouldFreeze = remember(freeze) { { freeze.value } }
+    when (uiMode) {
+        UiMode.Miuix -> WithMiuixPageRailInsets(shouldFreeze, content)
+        UiMode.Material -> Box(remember(shouldFreeze) { Modifier.keepPageWidthWhileFrozen(shouldFreeze) }) { content() }
+    }
+}
+
+private fun Modifier.keepPageWidthWhileFrozen(freeze: () -> Boolean): Modifier {
+    var lastWidth: Constraints? = null
+    return clipToBounds().layout { measurable, constraints ->
+        val held = lastWidth
+        val used = if (freeze() && held != null) {
+            constraints.copy(minWidth = held.minWidth, maxWidth = held.maxWidth)
+        } else {
+            constraints.also { lastWidth = it }
+        }
+        val placeable = measurable.measure(used)
+        layout(constraints.constrainWidth(placeable.width), placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
 
 @Composable
 private fun MainScreenBackHandler(

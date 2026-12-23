@@ -45,9 +45,9 @@ import com.sukisu.nova.BuildConfig
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.dialog.rememberLoadingDialog
 import com.sukisu.nova.ui.util.getBugreportFile
+import top.yukonga.miuix.kmp.nav.gesture.WindowNavigationEventBridge
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import top.yukonga.miuix.kmp.nav.gesture.WindowNavigationEventBridge
 
 private tailrec fun Context.findComponentActivity(): ComponentActivity? {
     return when (this) {

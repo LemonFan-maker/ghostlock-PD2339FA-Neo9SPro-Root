@@ -43,7 +43,7 @@ object AiManagerData {
         check(runCatching { rootAvailable() }.getOrDefault(false)) {
             "Superuser data is unavailable: the manager does not have root. Grant root in Superuser, or repair SukiSU."
         }
-        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().first
+        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().suApps
         val granted = apps.filter { it.allowSu }
         buildJsonObject {
             put("total_granted", granted.size)

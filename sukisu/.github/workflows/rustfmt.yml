@@ -1,6 +1,9 @@
 name: Rustfmt check
 
+# Self-hosted runner variant: no marketplace actions. rustfmt needs the nightly
+# toolchain because the repo uses unstable formatting options.
 on:
+  workflow_dispatch:
   push:
     branches:
       - 'main'
@@ -8,6 +11,9 @@ on:
     paths:
       - '.github/workflows/rustfmt.yml'
       - 'userspace/**'
+      - 'rustfmt.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
   pull_request:
     branches:
       - 'main'
@@ -15,19 +21,35 @@ on:
     paths:
       - '.github/workflows/rustfmt.yml'
       - 'userspace/**'
+      - 'rustfmt.toml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
 
 permissions:
   checks: write
 
+env:
+  RUSTUP_HOME: /usr/local/rustup
+  CARGO_HOME: /ci/tools/cargo
+
 jobs:
   format:
-    runs-on: ubuntu-latest
+    runs-on: rust
     steps:
-      - uses: actions/checkout@v6
+      - name: Checkout
+        env:
+          TOKEN: ${{ secrets.CHECKOUT_TOKEN || vars.CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: /ci/tools/bin/ci-checkout
 
-      - uses: dtolnay/rust-toolchain@nightly
-        with:
-          components: rustfmt
+      - name: Check toolchain
+        run: |
+          set -eux
+          rustup toolchain list
+          rustup run nightly rustfmt --version
 
       - name: Run rustfmt
-        run: cargo fmt --all --check
+        run: |
+          set -eux
+          # The stable toolchain is the default; the repo formats with nightly
+          # because rustfmt.toml uses unstable options.
+          cargo +nightly fmt --all --check

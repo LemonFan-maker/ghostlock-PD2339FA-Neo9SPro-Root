@@ -1,23 +1,16 @@
 package com.sukisu.nova.data.repository
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import com.sukisu.nova.data.model.Module
 import com.sukisu.nova.data.model.ModuleUpdateInfo
 import com.sukisu.nova.ksuApp
-import com.sukisu.nova.ui.util.isNetworkAvailable
 import com.sukisu.nova.ui.util.listModules
 import com.sukisu.nova.ui.util.module.sanitizeVersionString
-import okhttp3.Call
-import okhttp3.Callback
+import com.sukisu.nova.ui.util.readJson
+import okhttp3.CacheControl
 import okhttp3.Request
-import okhttp3.Response
 import org.json.JSONArray
-import org.json.JSONObject
-import java.io.IOException
-import kotlin.coroutines.resumeWithException
 
 class ModuleRepositoryImpl : ModuleRepository {
 
@@ -27,7 +20,7 @@ class ModuleRepositoryImpl : ModuleRepository {
 
     override suspend fun getModules(): Result<List<Module>> = withContext(Dispatchers.IO) {
         runCatching {
-            val result = listModules()
+            val result = listModules(requireSuccess = true)
             val array = JSONArray(result)
             (0 until array.length())
                 .asSequence()
@@ -58,55 +51,25 @@ class ModuleRepositoryImpl : ModuleRepository {
         }
     }
 
-    override suspend fun checkUpdate(module: Module): Result<ModuleUpdateInfo> = withContext(Dispatchers.IO) {
-        runCatching {
-            if (!isNetworkAvailable(ksuApp)) {
-                return@runCatching ModuleUpdateInfo.Empty
-            }
-            if (module.updateJson.isEmpty() || module.remove || module.update || !module.enabled) {
-                return@runCatching ModuleUpdateInfo.Empty
-            }
+    override suspend fun checkUpdate(module: Module): Result<ModuleUpdateInfo> = runCatching {
+        if (module.updateJson.isEmpty() || module.remove || module.update || !module.enabled) {
+            return@runCatching ModuleUpdateInfo.Empty
+        }
 
-            val url = module.updateJson
-            val result = ksuApp.okhttpClient.newCall(
-                Request.Builder().url(url).build()
-            ).awaitModuleUpdateBody()
+        val request = Request.Builder().url(module.updateJson)
+            .cacheControl(CacheControl.Builder().noCache().build())
+            .build()
+        val updateJson = ksuApp.updateHttpClient.newCall(request).readJson(timeoutMillis = 5_000)
+        var version = updateJson.optString("version", "")
+        version = sanitizeVersionString(version)
+        val versionCode = updateJson.optLong("versionCode", 0L)
+        val zipUrl = updateJson.optString("zipUrl", "")
+        val changelog = updateJson.optString("changelog", "")
 
-            if (result.isEmpty()) {
-                return@runCatching ModuleUpdateInfo.Empty
-            }
-
-            val updateJson = JSONObject(result)
-            var version = updateJson.optString("version", "")
-            version = sanitizeVersionString(version)
-            val versionCode = updateJson.optLong("versionCode", 0L)
-            val zipUrl = updateJson.optString("zipUrl", "")
-            val changelog = updateJson.optString("changelog", "")
-
-            if (versionCode <= module.versionCode || zipUrl.isEmpty()) {
-                ModuleUpdateInfo.Empty
-            } else {
-                ModuleUpdateInfo(zipUrl, version, changelog, versionCode)
-            }
-        }.onFailure { if (it is CancellationException) throw it }
+        if (versionCode <= module.versionCode || zipUrl.isEmpty()) {
+            ModuleUpdateInfo.Empty
+        } else {
+            ModuleUpdateInfo(zipUrl, version, changelog, versionCode)
+        }
     }
-}
-
-internal suspend fun Call.awaitModuleUpdateBody(): String = suspendCancellableCoroutine { continuation ->
-    continuation.invokeOnCancellation { cancel() }
-    enqueue(object : Callback {
-        override fun onFailure(call: Call, e: IOException) {
-            continuation.resumeWithException(e)
-        }
-
-        override fun onResponse(call: Call, response: Response) {
-            // Read before resuming so cancellation also cancels an in-progress body read.
-            val result = runCatching {
-                response.use {
-                    if (continuation.isActive && it.isSuccessful) it.body.string() else ""
-                }
-            }
-            continuation.resumeWith(result)
-        }
-    })
 }

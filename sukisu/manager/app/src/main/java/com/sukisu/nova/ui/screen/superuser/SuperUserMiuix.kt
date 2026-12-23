@@ -5,25 +5,19 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.add
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,18 +25,24 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +50,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -61,39 +60,51 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sukisu.nova.R
 import com.sukisu.nova.data.model.AppInfo
+import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.AppIconImage
+import com.sukisu.nova.ui.component.bottombar.miuixPageHorizontalInsets
+import com.sukisu.nova.ui.component.bottombar.miuixPageTopBarInsets
 import com.sukisu.nova.ui.component.ListPopupDefaults
-import com.sukisu.nova.ui.component.ScrollToTopOnChange
-import com.sukisu.nova.ui.component.SearchStatus
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.component.miuix.AppScaffold
+import com.sukisu.nova.ui.component.miuix.GlassMenuButton
 import com.sukisu.nova.ui.component.miuix.SearchBarFake
 import com.sukisu.nova.ui.component.miuix.SearchBox
 import com.sukisu.nova.ui.component.miuix.SearchPager
+import com.sukisu.nova.ui.component.miuix.TopAppBar
+import com.sukisu.nova.ui.component.ScrollToTopOnChange
+import com.sukisu.nova.ui.component.SearchStatus
 import com.sukisu.nova.ui.component.statustag.StatusTag
-import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
-import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.theme.backgroundAwareCardColors
 import com.sukisu.nova.ui.theme.isInDarkTheme
+import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
+import com.sukisu.nova.ui.theme.LocalEnableBlur
 import com.sukisu.nova.ui.util.BlurredBar
 import com.sukisu.nova.ui.util.customText
 import com.sukisu.nova.ui.util.CustomTextKey
+import com.sukisu.nova.ui.util.horizontalOnly
+import com.sukisu.nova.ui.util.overScrollTopAppBar
 import com.sukisu.nova.ui.util.ownerNameForUid
 import com.sukisu.nova.ui.util.rememberBlurBackdrop
+import com.sukisu.nova.ui.util.rememberTopBarOverlap
+import com.sukisu.nova.ui.util.shouldShowSplitPane
+import com.sukisu.nova.ui.util.verticalOnly
+import com.sukisu.nova.ui.util.withContentPadding
 import com.sukisu.nova.ui.viewmodel.AppSortType
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownImpl
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -102,16 +113,20 @@ import top.yukonga.miuix.kmp.basic.ListPopupColumn
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.basic.PullToRefresh
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassPopupItem
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -197,164 +212,168 @@ fun SuperUserPagerMiuix(
         containerColor = if (hasCustomBackground) Color.Transparent else colorScheme.surface,
         topBar = {
             BlurredBar(backdrop = backdrop, scrollBehavior = scrollBehavior) {
-                searchStatus.TopAppBarAnim(backgroundColor = Color.Transparent) {
-                    TopAppBar(
-                        color = Color.Transparent,
-                        title = customText(CustomTextKey.PAGE_SUPERUSER),
-                        navigationIcon = {
-                            IconButton(
-                                onClick = actions.onOpenSulog,
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Notes,
-                                    tint = colorScheme.onSurface,
-                                    contentDescription = stringResource(R.string.settings_sulog)
-                                )
-                            }
-                        },
-                        actions = {
-                            Box {
-                                val showSortPopup = remember { mutableStateOf(false) }
-                                OverlayListPopup(
-                                    show = showSortPopup.value,
-                                    popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                    alignment = PopupPositionProvider.Align.TopEnd,
-                                    onDismissRequest = { showSortPopup.value = false },
-                                    content = {
-                                        ListPopupColumn {
-                                            val sortEntries = listOf(
-                                                AppSortType.NAME to R.string.sort_by_name,
-                                                AppSortType.PACKAGE_NAME to R.string.sort_by_package_name,
-                                                AppSortType.INSTALL_TIME to R.string.sort_by_install_time,
-                                                AppSortType.UPDATE_TIME to R.string.sort_by_update_time,
-                                            )
-                                            val sortConfig = uiState.sortConfig
-                                            val sortGroupSize = sortEntries.size + 1
+                TopAppBar(
+                    // Entering search no longer fades the whole slot out: the glass bar shrinks,
+                    // blurs and fades itself exactly like the library's own search transition.
+                    contentModifier = Modifier.glassSearchBarTransition(
+                        expanded = searchStatus.shouldExpand(),
+                        blurEnabled = enableBlur,
+                    ) { 1f },
+                    color = barColor,
+                    title = customText(CustomTextKey.PAGE_SUPERUSER),
+                    navigationIcon = {
+                        GlassIconButton(
+                            onClick = actions.onOpenSulog,
+                        ) {
+                            Icon(
+                                imageVector = MiuixIcons.Symbol.Notes.toImageVector(),
+                                tint = colorScheme.onSurface,
+                                contentDescription = stringResource(R.string.settings_sulog)
+                            )
+                        }
+                    },
+                    actions = {
+                        Box {
+                            val showSortPopup = remember { mutableStateOf(false) }
+                            OverlayListPopup(
+                                show = showSortPopup.value,
+                                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
+                                alignment = PopupPositionProvider.Align.TopEnd,
+                                onDismissRequest = { showSortPopup.value = false },
+                                content = {
+                                    ListPopupColumn {
+                                        val sortEntries = listOf(
+                                            AppSortType.NAME to R.string.sort_by_name,
+                                            AppSortType.PACKAGE_NAME to R.string.sort_by_package_name,
+                                            AppSortType.INSTALL_TIME to R.string.sort_by_install_time,
+                                            AppSortType.UPDATE_TIME to R.string.sort_by_update_time,
+                                        )
+                                        val sortConfig = uiState.sortConfig
+                                        val sortGroupSize = sortEntries.size + 1
 
-                                            sortEntries.forEachIndexed { index, (type, resId) ->
-                                                DropdownImpl(
-                                                    text = stringResource(resId),
-                                                    optionSize = sortGroupSize,
-                                                    isSelected = sortConfig.sortType == type,
-                                                    index = index,
-                                                    onSelectedIndexChange = {
-                                                        actions.onUpdateSortConfig(sortConfig.withType(type))
-                                                        showSortPopup.value = false
-                                                    }
-                                                )
-                                            }
-
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-                                                thickness = 1.5.dp,
-                                            )
-
+                                        sortEntries.forEachIndexed { index, (type, resId) ->
                                             DropdownImpl(
-                                                text = stringResource(R.string.sort_reverse),
+                                                text = stringResource(resId),
                                                 optionSize = sortGroupSize,
-                                                isSelected = sortConfig.reversed,
-                                                index = sortEntries.size,
+                                                isSelected = sortConfig.sortType == type,
+                                                index = index,
                                                 onSelectedIndexChange = {
-                                                    actions.onUpdateSortConfig(sortConfig.toggleReversed())
+                                                    actions.onUpdateSortConfig(sortConfig.withType(type))
                                                     showSortPopup.value = false
                                                 }
                                             )
                                         }
-                                    }
-                                )
 
-                                IconButton(
-                                    onClick = { showSortPopup.value = true },
-                                    holdDownState = showSortPopup.value,
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.Sort,
-                                        tint = colorScheme.onSurface,
-                                        contentDescription = stringResource(R.string.menu_sort)
-                                    )
-                                }
-                            }
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                                            thickness = 1.5.dp,
+                                        )
 
-                            Box {
-                                val showTopPopup = remember { mutableStateOf(false) }
-                                OverlayListPopup(
-                                    show = showTopPopup.value,
-                                    popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
-                                    alignment = PopupPositionProvider.Align.TopEnd,
-                                    onDismissRequest = {
-                                        showTopPopup.value = false
-                                    },
-                                    content = {
-                                        val isMultiUser = uiState.userIds.size > 1
-                                        val size = if (isMultiUser) 2 else 1
-                                        ListPopupColumn {
-                                            DropdownImpl(
-                                                text = stringResource(R.string.show_system_apps),
-                                                isSelected = uiState.showSystemApps,
-                                                optionSize = size,
-                                                onSelectedIndexChange = {
-                                                    actions.onToggleShowSystemApps()
-                                                    showTopPopup.value = false
-                                                },
-                                                index = 0
-                                            )
-                                            if (isMultiUser) {
-                                                DropdownImpl(
-                                                    text = stringResource(R.string.show_only_primary_user_apps),
-                                                    isSelected = uiState.showOnlyPrimaryUserApps,
-                                                    optionSize = size,
-                                                    onSelectedIndexChange = {
-                                                        actions.onToggleShowOnlyPrimaryUserApps()
-                                                        showTopPopup.value = false
-                                                    },
-                                                    index = 1
-                                                )
+                                        DropdownImpl(
+                                            text = stringResource(R.string.sort_reverse),
+                                            optionSize = sortGroupSize,
+                                            isSelected = sortConfig.reversed,
+                                            index = sortEntries.size,
+                                            onSelectedIndexChange = {
+                                                actions.onUpdateSortConfig(sortConfig.toggleReversed())
+                                                showSortPopup.value = false
                                             }
-                                        }
+                                        )
                                     }
-                                )
-                                IconButton(
-                                    onClick = {
-                                        showTopPopup.value = true
-                                    },
-                                    holdDownState = showTopPopup.value
-                                ) {
-                                    Icon(
-                                        imageVector = MiuixIcons.MoreCircle,
-                                        tint = colorScheme.onSurface,
-                                        contentDescription = null
-                                    )
                                 }
-                            }
-                        },
-                        scrollBehavior = scrollBehavior,
-                        bottomContent = {
-                            Box(
-                                modifier = Modifier
-                                    .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
-                                    .onGloballyPositioned { coordinates ->
-                                        with(density) {
-                                            val newOffsetY = coordinates.positionInWindow().y.toDp()
-                                            if (searchStatus.offsetY != newOffsetY) {
-                                                actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
-                                            }
-                                        }
-                                    }
-                                    .then(
-                                        if (searchStatus.isCollapsed()) {
-                                            Modifier.pointerInput(Unit) {
-                                                detectTapGestures {
-                                                    actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
-                                                }
-                                            }
-                                        } else Modifier,
-                                    ),
+                            )
+
+                            IconButton(
+                                onClick = { showSortPopup.value = true },
+                                holdDownState = showSortPopup.value,
                             ) {
-                                SearchBarFake(searchStatus.label, dynamicTopPadding)
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                                    tint = colorScheme.onSurface,
+                                    contentDescription = stringResource(R.string.menu_sort)
+                                )
                             }
                         }
-                    )
-                }
+
+                        Box {
+                            val showTopPopup = remember { mutableStateOf(false) }
+                            OverlayListPopup(
+                                show = showTopPopup.value,
+                                popupPositionProvider = ListPopupDefaults.MenuPositionProvider,
+                                alignment = PopupPositionProvider.Align.TopEnd,
+                                onDismissRequest = {
+                                    showTopPopup.value = false
+                                },
+                                content = {
+                                    val isMultiUser = uiState.userIds.size > 1
+                                    val size = if (isMultiUser) 2 else 1
+                                    ListPopupColumn {
+                                        DropdownImpl(
+                                            text = stringResource(R.string.show_system_apps),
+                                            isSelected = uiState.showSystemApps,
+                                            optionSize = size,
+                                            onSelectedIndexChange = {
+                                                actions.onToggleShowSystemApps()
+                                                showTopPopup.value = false
+                                            },
+                                            index = 0
+                                        )
+                                        if (isMultiUser) {
+                                            DropdownImpl(
+                                                text = stringResource(R.string.show_only_primary_user_apps),
+                                                isSelected = uiState.showOnlyPrimaryUserApps,
+                                                optionSize = size,
+                                                onSelectedIndexChange = {
+                                                    actions.onToggleShowOnlyPrimaryUserApps()
+                                                    showTopPopup.value = false
+                                                },
+                                                index = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            )
+                            IconButton(
+                                onClick = {
+                                    showTopPopup.value = true
+                                },
+                                holdDownState = showTopPopup.value
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Symbol.MoreCircle.toImageVector(),
+                                    tint = colorScheme.onSurface,
+                                    contentDescription = null
+                                )
+                            }
+                        }
+                    },
+                    scrollBehavior = scrollBehavior,
+                    bottomContent = {
+                        Box(
+                            modifier = Modifier
+                                .alpha(if (searchStatus.isCollapsed()) 1f else 0f)
+                                .onGloballyPositioned { coordinates ->
+                                    with(density) {
+                                        val newOffsetY = coordinates.positionInWindow().y.toDp()
+                                        if (searchStatus.offsetY != newOffsetY) {
+                                            actions.onSearchStatusChange(searchStatus.copy(offsetY = newOffsetY))
+                                        }
+                                    }
+                                }
+                                .then(
+                                    if (searchStatus.isCollapsed()) {
+                                        Modifier.pointerInput(Unit) {
+                                            detectTapGestures {
+                                                actions.onSearchStatusChange(searchStatus.copy(current = SearchStatus.Status.EXPANDING))
+                                            }
+                                        }
+                                    } else Modifier,
+                                ),
+                        ) {
+                            SearchBarFake(searchStatus.label, dynamicTopPadding)
+                        }
+                    }
+                )
             }
         },
         popupHost = {
@@ -469,7 +488,7 @@ fun SuperUserPagerMiuix(
         },
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal)
     ) { innerPadding ->
-        val layoutDirection = LocalLayoutDirection.current
+        val verticalPadding = innerPadding.verticalOnly()
         val lazyListState = rememberLazyListState()
         searchStatus.SearchBox {
             val refreshTick = remember { mutableIntStateOf(0) }
@@ -502,6 +521,7 @@ fun SuperUserPagerMiuix(
 
             val expandedUids = remember { mutableStateOf(setOf<Int>()) }
             PullToRefresh(
+                modifier = Modifier.padding(innerPadding.horizontalOnly()),
                 isRefreshing = uiState.isRefreshing,
                 pullToRefreshState = pullToRefreshState,
                 onRefresh = {
@@ -510,9 +530,7 @@ fun SuperUserPagerMiuix(
                 },
                 refreshTexts = refreshTexts,
                 contentPadding = PaddingValues(
-                    top = innerPadding.calculateTopPadding() + 6.dp,
-                    start = innerPadding.calculateStartPadding(layoutDirection),
-                    end = innerPadding.calculateEndPadding(layoutDirection)
+                    top = verticalPadding.calculateTopPadding() + 6.dp
                 ),
             ) {
                 Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
@@ -524,9 +542,7 @@ fun SuperUserPagerMiuix(
                             .overScrollVertical()
                             .nestedScroll(scrollBehavior.nestedScrollConnection),
                         contentPadding = PaddingValues(
-                            top = innerPadding.calculateTopPadding() + 6.dp,
-                            start = innerPadding.calculateStartPadding(layoutDirection),
-                            end = innerPadding.calculateEndPadding(layoutDirection)
+                            top = verticalPadding.calculateTopPadding() + 6.dp
                         ),
                         overscrollEffect = null,
                     ) {
@@ -712,7 +728,7 @@ private fun GroupItem(
                     }
                     .padding(start = 8.dp)
                     .size(width = 10.dp, height = 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
             )

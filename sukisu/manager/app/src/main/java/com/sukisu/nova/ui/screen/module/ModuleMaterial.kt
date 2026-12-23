@@ -63,6 +63,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -302,6 +303,14 @@ fun ModulePagerMaterial(
                 actions = {
                     var showDropdown by remember { mutableStateOf(false) }
                     IconButton(
+                        onClick = actions.onOpenKernelModules,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Memory,
+                            contentDescription = stringResource(R.string.kmod_title),
+                        )
+                    }
+                    IconButton(
                         onClick = { showDropdown = true }
                     ) {
                         Icon(
@@ -447,6 +456,7 @@ fun ModulePagerMaterial(
                 },
                 scrollBehavior = scrollBehavior,
                 searchContent = { bottomPadding, closeSearch ->
+                    if (uiState.magiskInstalled) return@SearchAppBar
                     val latestSearchResults = rememberUpdatedState(uiState.searchResults)
                     ScrollToTopOnChange(
                         searchListState,
@@ -630,7 +640,7 @@ private fun ModuleList(
     onModuleAddShortcut: (Module, ShortcutType) -> Unit,
     onShowInfo: (Module) -> Unit,
     reorderEnabled: Boolean = false,
-    closeSearch: () -> Unit? = {},
+    closeSearch: () -> Unit = {},
     header: (@Composable () -> Unit)? = null,
 ) {
     val loadingDialog = rememberLoadingDialog()
@@ -810,8 +820,7 @@ private fun ModuleShortcutSheet(
                 }
             }
             OutlinedTextField(
-                value = shortcutState.name,
-                onValueChange = shortcutState::updateName,
+                state = shortcutState.nameField,
                 label = { Text(stringResource(id = R.string.module_shortcut_name_label)) },
                 modifier = Modifier
                     .fillMaxWidth()

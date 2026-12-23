@@ -81,6 +81,10 @@ bool get_allow_list(struct ksu_new_get_allow_list_cmd *);
 bool get_full_version(char* buff);
 bool get_hook_type(char *buff);
 
+int get_uid_policy_snapshot(struct ksu_get_uid_policy_snapshot_cmd *cmd);
+
+int get_uid_policy_event_fd(uint64_t generation);
+
 inline std::pair<int, int> legacy_get_info() {
     int32_t version = -1;
     int32_t flags = 0;

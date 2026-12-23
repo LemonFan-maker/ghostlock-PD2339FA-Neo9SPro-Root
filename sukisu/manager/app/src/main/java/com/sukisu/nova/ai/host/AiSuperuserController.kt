@@ -63,7 +63,7 @@ object AiSuperuserController : AiSuperuserService {
     override suspend fun readApps(limit: Int, includeDenied: Boolean): String =
         withContext(Dispatchers.IO) {
             ensureRoot()
-            val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().first
+            val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().suApps
             val visible = apps
                 .filter { it.packageName != ksuApp.packageName }
                 .filter { includeDenied || it.allowSu }
@@ -268,7 +268,7 @@ object AiSuperuserController : AiSuperuserService {
     }
 
     private suspend fun resolveTarget(packageName: String?, uid: Int?): AiAppTarget {
-        val apps = SuperUserRepositoryImpl().getAppList(force = true).getOrThrow().first
+        val apps = SuperUserRepositoryImpl().getAppList(force = true).getOrThrow().suApps
         val named = packageName?.trim()?.takeIf { it.isNotEmpty() }
         val app = when {
             named != null -> apps.firstOrNull {

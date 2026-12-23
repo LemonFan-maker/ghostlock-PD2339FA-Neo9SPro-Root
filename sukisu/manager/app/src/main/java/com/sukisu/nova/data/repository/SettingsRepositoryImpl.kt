@@ -7,10 +7,12 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
 import androidx.core.content.edit
-import com.materialkolor.PaletteStyle
+import com.sukisu.nova.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.topjohnwu.superuser.ShellUtils
 import com.sukisu.nova.Natives
+import com.sukisu.nova.data.update.UpdateSourceConfig
+import com.sukisu.nova.data.update.UpdateSourceDefaults
 import com.sukisu.nova.ksuApp
 import com.sukisu.nova.magica.BootCompletedReceiver
 import com.sukisu.nova.ui.UiMode
@@ -32,9 +34,22 @@ private const val SETTINGS_PREFS = "settings"
 private const val KEY_USE_SOFT_REBOOT = "soft_reboot"
 private const val KEY_AUTO_DELETE_MODULE_ZIP = "auto_delete_module_zip"
 private const val KEY_AUTO_DELETE_UPDATE_APK = "auto_delete_update_apk"
+private const val KEY_UPDATE_SOURCES = "update_sources"
+private const val KEY_PINNED_UPDATE_SOURCE = "pinned_update_source_id"
+
+/** Stored pin value meaning "explicitly automatic", as opposed to "never configured". */
+private const val PIN_AUTO = "auto"
 internal const val KEY_CUSTOM_HOME_TITLE = "custom_home_title"
 internal const val KEY_CUSTOM_TEXTS = "custom_texts"
 internal const val KEY_HOME_CARD_IMAGE_PATH = "home_card_image_path"
+internal const val KEY_DYNAMIC_WALLPAPER_FPS = "dynamic_wallpaper_fps"
+internal const val KEY_DYNAMIC_WALLPAPER_SPEED = "dynamic_wallpaper_speed"
+internal const val KEY_DYNAMIC_HOME_CARD_PATH = "dynamic_home_card_path"
+internal const val KEY_DYNAMIC_HOME_CARD_UPDATED_AT = "dynamic_home_card_updated_at"
+internal const val KEY_DYNAMIC_HOME_CARD_FIT = "dynamic_home_card_fit"
+internal const val KEY_DYNAMIC_HOME_CARD_ZOOM = "dynamic_home_card_zoom"
+internal const val KEY_DYNAMIC_HOME_CARD_OFFSET_X = "dynamic_home_card_offset_x"
+internal const val KEY_DYNAMIC_HOME_CARD_OFFSET_Y = "dynamic_home_card_offset_y"
 internal const val KEY_HIDE_HOME_CARD_STATUS_TEXT = "hide_home_card_status_text"
 internal const val KEY_HIDE_HOME_CARD_DECORATION = "hide_home_card_decoration"
 internal const val KEY_HOME_CARD_STICKERS = "home_card_stickers"
@@ -104,6 +119,66 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var customBackgroundUpdatedAt: Long
         get() = prefs.getLong("custom_bg_updated_at", 0L)
         set(value) = prefs.edit { putLong("custom_bg_updated_at", value) }
+
+    override var dynamicWallpaperPath: String
+        get() = prefs.getString("dynamic_wallpaper_path", "") ?: ""
+        set(value) = prefs.edit { putString("dynamic_wallpaper_path", value) }
+
+    override var dynamicWallpaperUpdatedAt: Long
+        get() = prefs.getLong("dynamic_wallpaper_updated_at", 0L)
+        set(value) = prefs.edit { putLong("dynamic_wallpaper_updated_at", value) }
+
+    override var dynamicWallpaperMuted: Boolean
+        get() = prefs.getBoolean("dynamic_wallpaper_muted", true)
+        set(value) = prefs.edit { putBoolean("dynamic_wallpaper_muted", value) }
+
+    override var dynamicWallpaperFit: Int
+        get() = prefs.getInt("dynamic_wallpaper_fit", 1)
+        set(value) = prefs.edit { putInt("dynamic_wallpaper_fit", value) }
+
+    override var dynamicWallpaperZoom: Float
+        get() = prefs.getFloat("dynamic_wallpaper_zoom", 1f)
+        set(value) = prefs.edit { putFloat("dynamic_wallpaper_zoom", value) }
+
+    override var dynamicWallpaperOffsetX: Float
+        get() = prefs.getFloat("dynamic_wallpaper_offset_x", 0f)
+        set(value) = prefs.edit { putFloat("dynamic_wallpaper_offset_x", value) }
+
+    override var dynamicWallpaperOffsetY: Float
+        get() = prefs.getFloat("dynamic_wallpaper_offset_y", 0f)
+        set(value) = prefs.edit { putFloat("dynamic_wallpaper_offset_y", value) }
+
+    override var dynamicWallpaperFps: Int
+        get() = prefs.getInt("dynamic_wallpaper_fps", 0)
+        set(value) = prefs.edit { putInt("dynamic_wallpaper_fps", value) }
+
+    override var dynamicWallpaperSpeed: Float
+        get() = prefs.getFloat("dynamic_wallpaper_speed", 1f)
+        set(value) = prefs.edit { putFloat("dynamic_wallpaper_speed", value) }
+
+    override var dynamicHomeCardPath: String
+        get() = prefs.getString(KEY_DYNAMIC_HOME_CARD_PATH, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_DYNAMIC_HOME_CARD_PATH, value) }
+
+    override var dynamicHomeCardUpdatedAt: Long
+        get() = prefs.getLong(KEY_DYNAMIC_HOME_CARD_UPDATED_AT, 0L)
+        set(value) = prefs.edit { putLong(KEY_DYNAMIC_HOME_CARD_UPDATED_AT, value) }
+
+    override var dynamicHomeCardFit: Int
+        get() = prefs.getInt("dynamic_home_card_fit", 1)
+        set(value) = prefs.edit { putInt("dynamic_home_card_fit", value) }
+
+    override var dynamicHomeCardZoom: Float
+        get() = prefs.getFloat("dynamic_home_card_zoom", 1f)
+        set(value) = prefs.edit { putFloat("dynamic_home_card_zoom", value) }
+
+    override var dynamicHomeCardOffsetX: Float
+        get() = prefs.getFloat("dynamic_home_card_offset_x", 0f)
+        set(value) = prefs.edit { putFloat("dynamic_home_card_offset_x", value) }
+
+    override var dynamicHomeCardOffsetY: Float
+        get() = prefs.getFloat("dynamic_home_card_offset_y", 0f)
+        set(value) = prefs.edit { putFloat("dynamic_home_card_offset_y", value) }
 
     override var useSystemWallpaper: Boolean
         get() = prefs.getBoolean("use_system_wallpaper", false)
@@ -192,8 +267,13 @@ class SettingsRepositoryImpl : SettingsRepository {
         }
 
     override var themeStoreBaseUrl: String
-        get() = prefs.getString("theme_store_base_url", "") ?: ""
-        set(value) = prefs.edit { putString("theme_store_base_url", value.trim()) }
+        get() {
+            val stored = prefs.getString("theme_store_base_url", "") ?: ""
+            return ThemeStoreDefaults.resolveConfiguredBaseUrl(stored)
+        }
+        set(value) = prefs.edit {
+            putString("theme_store_base_url", ThemeStoreDefaults.resolveConfiguredBaseUrl(value))
+        }
 
     override var themeStoreToken: String
         get() = themeAccessSetting("theme_store_token") ?: ""
@@ -210,17 +290,6 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var themeStoreAdminUrl: String
         get() = prefs.getString("theme_store_admin_url", "") ?: ""
         set(value) = prefs.edit { putString("theme_store_admin_url", value.trim()) }
-
-    override var themeStoreExtraSources: List<com.sukisu.nova.data.model.ThemeStoreSourceConfig>
-        get() {
-            val raw = themeAccessSetting("theme_store_extra_sources") ?: return emptyList()
-            return runCatching {
-                Json.decodeFromString<List<com.sukisu.nova.data.model.ThemeStoreSourceConfig>>(raw)
-            }.getOrDefault(emptyList())
-        }
-        set(value) {
-            saveThemeAccessSetting("theme_store_extra_sources", Json.encodeToString(value))
-        }
 
     override var themeStoreUploadSource: String
         get() = prefs.getString("theme_store_upload_source", "") ?: ""
@@ -347,6 +416,48 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getBoolean("check_ci_update", false)
         set(value) = prefs.edit { putBoolean("check_ci_update", value) }
 
+    override var updateSources: List<UpdateSourceConfig>
+        get() {
+            val raw = prefs.getString(KEY_UPDATE_SOURCES, null) ?: return emptyList()
+            return runCatching {
+                Json.decodeFromString<List<UpdateSourceConfig>>(raw)
+            }.getOrDefault(emptyList())
+                .filter {
+                    it.id.isNotBlank() && !UpdateSourceDefaults.isBuiltinId(it.id) &&
+                        it.baseUrl.isNotBlank() && it.owner.isNotBlank() && it.repo.isNotBlank()
+                }
+                .distinctBy { source ->
+                    "${source.baseUrl.lowercase()}/${source.owner.lowercase()}/${source.repo.lowercase()}"
+                }
+                .take(UpdateSourceDefaults.MAX_CUSTOM_SOURCES)
+        }
+        set(value) {
+            val cleaned = value
+                .filter {
+                    it.id.isNotBlank() && !UpdateSourceDefaults.isBuiltinId(it.id) &&
+                        it.baseUrl.isNotBlank() && it.owner.isNotBlank() && it.repo.isNotBlank()
+                }
+                .distinctBy { source ->
+                    "${source.baseUrl.lowercase()}/${source.owner.lowercase()}/${source.repo.lowercase()}"
+                }
+                .take(UpdateSourceDefaults.MAX_CUSTOM_SOURCES)
+            prefs.edit { putString(KEY_UPDATE_SOURCES, Json.encodeToString(cleaned)) }
+        }
+
+    override var pinnedUpdateSourceId: String
+        // Explicit automatic selection stored by unpinning; distinct from "unset".
+        get() = when (val raw = prefs.getString(KEY_PINNED_UPDATE_SOURCE, null)) {
+            null -> UpdateSourceDefaults.DEFAULT_ID
+            PIN_AUTO -> ""
+            // Legacy builds stored an empty string for "no pin"; treat that as
+            // default preference so the built-in source is still preferred
+            // after upgrading.
+            else -> raw.ifBlank { UpdateSourceDefaults.DEFAULT_ID }
+        }
+        set(value) = prefs.edit {
+            putString(KEY_PINNED_UPDATE_SOURCE, value.trim().ifBlank { PIN_AUTO })
+        }
+
     override var checkModuleUpdate: Boolean
         get() = prefs.getBoolean("module_check_update", true)
         set(value) = prefs.edit { putBoolean("module_check_update", value) }
@@ -385,6 +496,14 @@ class SettingsRepositoryImpl : SettingsRepository {
         get() = prefs.getBoolean("miuix_monet", false)
         set(value) = prefs.edit { putBoolean("miuix_monet", value) }
 
+    override var miuixPureBlack: Boolean
+        get() = prefs.getBoolean("miuix_pure_black", false)
+        set(value) = prefs.edit { putBoolean("miuix_pure_black", value) }
+
+    override var enableFloatingBottomBarBlur: Boolean
+        get() = prefs.getBoolean("enable_floating_bottom_bar_blur", false)
+        set(value) = prefs.edit { putBoolean("enable_floating_bottom_bar_blur", value) }
+
     override var keyColor: Int
         get() = prefs.getInt("key_color", 0)
         set(value) = prefs.edit { putInt("key_color", value) }
@@ -406,11 +525,11 @@ class SettingsRepositoryImpl : SettingsRepository {
         set(value) = prefs.edit { putBoolean("enable_swipe_dismiss", value) }
 
     override var pagerInterceptionMode: Int
-        get() = prefs.getInt("pager_interception_mode", 1)
-        set(value) = prefs.edit { putInt("pager_interception_mode", value.coerceIn(0, 2)) }
+        get() = prefs.getInt("pager_interception_mode", 1).let { if (it == 1) 1 else 0 }
+        set(value) = prefs.edit { putInt("pager_interception_mode", if (value == 1) 1 else 0) }
 
     override var enableBlur: Boolean
-        get() = prefs.getBoolean("enable_blur", false)
+        get() = prefs.getBoolean("enable_blur", true)
         set(value) = prefs.edit { putBoolean("enable_blur", value) }
 
     override var enableProgressiveBlur: Boolean
@@ -420,10 +539,6 @@ class SettingsRepositoryImpl : SettingsRepository {
     override var enableFloatingBottomBar: Boolean
         get() = prefs.getBoolean("enable_floating_bottom_bar", false)
         set(value) = prefs.edit { putBoolean("enable_floating_bottom_bar", value) }
-
-    override var enableFloatingBottomBarBlur: Boolean
-        get() = prefs.getBoolean("enable_floating_bottom_bar_blur", false)
-        set(value) = prefs.edit { putBoolean("enable_floating_bottom_bar_blur", value) }
 
     override var enableNavigationBadge: Boolean
         get() = prefs.getBoolean("enable_navigation_badge", true)

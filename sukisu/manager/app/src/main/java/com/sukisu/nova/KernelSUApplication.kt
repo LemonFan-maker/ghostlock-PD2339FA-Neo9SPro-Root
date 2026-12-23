@@ -22,6 +22,8 @@ import com.sukisu.nova.ai.api.AiFeatureBridge
 import com.sukisu.nova.ai.host.ManagerAiHost
 import com.sukisu.nova.data.repository.SettingsRepositoryImpl
 import com.sukisu.nova.data.repository.SuperUserRepositoryImpl
+import com.sukisu.nova.data.repository.ThemeMediaInterceptor
+import com.sukisu.nova.data.repository.protectThemeStoreRedirectCredentials
 import com.sukisu.nova.ui.util.BuiltinAppIcons
 import com.sukisu.nova.ui.viewmodel.SuperUserViewModel
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.sukisu.nova.BuildConfig
 import okhttp3.Cache
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.File
@@ -39,7 +42,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 lateinit var ksuApp: KernelSUApplication
 
-class KernelSUApplication : Application(), ViewModelStoreOwner {
+class KernelSUApplication : Application(), ViewModelStoreOwner, coil.ImageLoaderFactory {
 
     companion object {
         private const val TAG = "KernelSUApplication"
@@ -47,16 +50,21 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
 
         @SuppressLint("PrivateApi")
         fun setEnableOnBackInvokedCallback(appInfo: ApplicationInfo, enable: Boolean) {
-            runCatching {
+            try {
                 val applicationInfoClass = ApplicationInfo::class.java
                 val method = applicationInfoClass.getDeclaredMethod("setEnableOnBackInvokedCallback", Boolean::class.javaPrimitiveType)
                 method.isAccessible = true
                 method.invoke(appInfo, enable)
+            } catch (error: ReflectiveOperationException) {
+                Log.w("KernelSUApplication", "Could not configure predictive back", error)
             }
         }
     }
 
     lateinit var okhttpClient: OkHttpClient
+    val updateHttpClient: OkHttpClient by lazy {
+        okhttpClient.newBuilder().dispatcher(Dispatcher()).build()
+    }
     private val appViewModelStore by lazy { ViewModelStore() }
     private val launcherRestoreScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -70,6 +78,30 @@ class KernelSUApplication : Application(), ViewModelStoreOwner {
 
     override fun attachBaseContext(base: Context) {
         super.attachBaseContext(com.sukisu.nova.ui.util.LocaleHelper.wrap(base))
+    }
+
+    /**
+     * Theme screenshots use the default Coil loader, so it must be able to open
+     * CNB media envelopes and must drop theme credentials on cross-origin
+     * redirects. Other images are unaffected: the interceptor only touches
+     * responses that start with the SKM1 magic.
+     */
+    override fun newImageLoader(): coil.ImageLoader {
+        val builder = coil.ImageLoader.Builder(this).crossfade(true)
+            // Shares the theme preview loader's memory cache so a cover decoded for the store
+            // grid is reused by the detail screen instead of being decoded a second time.
+            .memoryCache { com.sukisu.nova.data.repository.ThemeStorePreviewLoader.sharedMemoryCache(this) }
+        if (::okhttpClient.isInitialized) {
+            val client = okhttpClient.newBuilder()
+                .addInterceptor(ThemeMediaInterceptor)
+                .protectThemeStoreRedirectCredentials()
+                // Screenshots are loaded through this loader; send them straight to the
+                // CNB prefix once a store redirect has revealed it.
+                .addInterceptor(com.sukisu.nova.data.repository.ThemeStoreMediaOffload)
+                .build()
+            builder.okHttpClient(client)
+        }
+        return builder.build()
     }
 
     private fun isUserUnlocked(): Boolean =

@@ -1,7 +1,7 @@
 package com.sukisu.nova.ui.screen.colorpalette
 
 import androidx.compose.runtime.Immutable
-import com.materialkolor.PaletteStyle
+import com.sukisu.nova.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.sukisu.nova.ui.screen.settings.SettingsUiState
 import com.sukisu.nova.ui.screen.settings.ThemePackageOptions
@@ -28,6 +28,7 @@ data class ColorPaletteUiState(
     // Preview inputs, all committed values; the in-flight slider drafts are folded in on top.
     val keyColor: Int = 0,
     val miuixMonet: Boolean = false,
+    val miuixPureBlack: Boolean = false,
     val currentColorMode: ColorMode = ColorMode.SYSTEM,
     val currentPaletteStyle: PaletteStyle = PaletteStyle.TonalSpot,
     val currentColorSpec: ColorSpec.SpecVersion = ColorSpec.SpecVersion.SPEC_2025,
@@ -36,6 +37,11 @@ data class ColorPaletteUiState(
     val useSystemWallpaper: Boolean = false,
     val isSystemWallpaperBusy: Boolean = false,
     val customBackgroundUri: String = "",
+    val dynamicWallpaperPath: String = "",
+    val dynamicWallpaperUpdatedAt: Long = 0L,
+    val dynamicWallpaperMuted: Boolean = true,
+    val dynamicHomeCardPath: String = "",
+    val dynamicHomeCardUpdatedAt: Long = 0L,
     val cardBackgroundAlphaPercent: Int = 60,
     val customBackgroundBlurPercent: Int = 50,
     val customBackgroundScrimPercent: Int = -35,
@@ -61,6 +67,8 @@ data class ColorPaletteUiState(
     val adaptiveDraftLightCaptured: Boolean = false,
     val adaptiveDraftDarkCaptured: Boolean = false,
     val adaptiveDraftComplete: Boolean = false,
+    val adaptiveDraftDynamicWallpaper: Boolean = false,
+    val adaptiveDraftDynamicHomeCard: Boolean = false,
     // The rows below the preview.
     val themeMode: Int = 0,
     val colorStyle: String = "",
@@ -91,6 +99,7 @@ data class ColorPaletteScreenActions(
     val onBack: () -> Unit,
     val onSetThemeMode: (Int) -> Unit,
     val onSetMiuixMonet: (Boolean) -> Unit,
+    val onSetMiuixPureBlack: (Boolean) -> Unit,
     val onSetKeyColor: (Int) -> Unit,
     val onSetColorMode: (ColorMode) -> Unit,
     val onSetColorStyle: (String) -> Unit,
@@ -122,6 +131,10 @@ data class ColorPaletteScreenActions(
     val onPickCustomBackground: (android.content.Context, android.net.Uri) -> Unit = { _, _ -> },
     val onCropCurrentBackground: (android.content.Context) -> Unit = {},
     val onClearCustomBackground: (android.content.Context) -> Unit = {},
+    val onOpenDynamicWallpaper: () -> Unit = {},
+    val onClearDynamicWallpaper: (android.content.Context) -> Unit = {},
+    val onOpenDynamicHomeCard: () -> Unit = {},
+    val onClearDynamicHomeCard: (android.content.Context) -> Unit = {},
     val onPickHomeCardImage: (android.content.Context, android.net.Uri) -> Unit = { _, _ -> },
     val onClearHomeCardImage: () -> Unit = {},
     val onSetHideHomeCardStatusText: (Boolean) -> Unit = {},

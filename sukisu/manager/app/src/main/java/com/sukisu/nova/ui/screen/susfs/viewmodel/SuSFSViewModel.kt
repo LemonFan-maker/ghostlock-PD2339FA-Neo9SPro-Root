@@ -201,7 +201,7 @@ class SuSFSViewModel(
     private suspend fun fetchEligibleApps(): List<com.sukisu.nova.ui.screen.susfs.util.AppInfo> =
         withContext(Dispatchers.IO) {
             com.sukisu.nova.data.repository.SuperUserRepositoryImpl().getAppList()
-                .getOrThrow().first.mapNotNull { app ->
+                .getOrThrow().suApps.mapNotNull { app ->
                     val info = app.packageInfo.applicationInfo ?: return@mapNotNull null
                     if (info.uid !in 10000..19999) return@mapNotNull null
                     com.sukisu.nova.ui.screen.susfs.util.AppInfo(
@@ -445,9 +445,22 @@ class SuSFSViewModel(
     fun addAppPaths(context: Context, packages: List<String>) = performOperation {
         beginResults()
         packages.forEach { packageName ->
-            val paths = SuSFSPathManager.getAppPaths(context, packageName)
-            if (paths.isEmpty()) report(context, packageName) { false }
-            else paths.forEach { path ->
+            // Register the app-facing /sdcard path with sus_path_loop: it
+            // needs no existence check and is re-flagged whenever the app
+            // process is spawned and marked umounted.
+            SuSFSPathManager.getAppLoopPaths(packageName).forEach { path ->
+                report(context, path) {
+                    val result = SuSFSPathManager.addSusLoopPathWithResult(path)
+                    check(result.isSuccess) {
+                        result.errorOutput.ifBlank { result.output }.ifBlank {
+                            context.getString(R.string.config_command_rejected)
+                        }
+                    }
+                    true
+                }
+            }
+
+            SuSFSPathManager.getAppPaths(context, packageName).forEach { path ->
                 report(context, path) {
                     val result = SuSFSPathManager.addSusPathWithResult(path)
                     check(result.isSuccess) {

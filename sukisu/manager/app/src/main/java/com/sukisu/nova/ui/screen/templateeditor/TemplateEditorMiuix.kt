@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,13 +40,15 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -156,7 +156,6 @@ fun TemplateEditorScreenMiuix(
                             )
 
                             RootProfileConfig(
-                                fixedName = true,
                                 enabled = !state.readOnly,
                                 profile = toNativeProfile(state.template),
                                 onProfileChange = actions.onProfileChange,
@@ -193,7 +192,7 @@ private fun TopBar(
             color = barColor,
             title = title,
             navigationIcon = {
-                IconButton(
+                GlassIconButton(
                     onClick = onBack
                 ) {
                     val layoutDirection = LocalLayoutDirection.current
@@ -201,7 +200,7 @@ private fun TopBar(
                         modifier = Modifier.graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onSurface
                     )
@@ -210,11 +209,11 @@ private fun TopBar(
             actions = {
                 when {
                     !readOnly && !isCreation -> {
-                        IconButton(
+                        GlassIconButton(
                             onClick = onDelete
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Delete,
+                                imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                                 contentDescription = stringResource(id = R.string.app_profile_template_delete),
                                 tint = colorScheme.onBackground
                             )
@@ -222,11 +221,11 @@ private fun TopBar(
                     }
 
                     isCreation -> {
-                        IconButton(
+                        GlassIconButton(
                             onClick = onSave
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Ok,
+                                imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                                 contentDescription = stringResource(id = R.string.app_profile_template_save),
                                 tint = colorScheme.onBackground
                             )
@@ -247,14 +246,10 @@ private fun TextEdit(
     enabled: Boolean = true,
     onValueChange: (String) -> Unit = {}
 ) {
-    val editText = remember(text) { mutableStateOf(text) }
     EditText(
         title = label.uppercase(),
-        value = editText.value,
-        onValueChange = { newText ->
-            editText.value = newText
-            onValueChange(newText)
-        },
+        value = text,
+        onValueChange = onValueChange,
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Ascii,
         ),
@@ -262,4 +257,3 @@ private fun TextEdit(
         enabled = enabled,
     )
 }
-

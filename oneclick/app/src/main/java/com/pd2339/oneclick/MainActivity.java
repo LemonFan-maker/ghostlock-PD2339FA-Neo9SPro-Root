@@ -28,6 +28,8 @@ import rikka.shizuku.Shizuku;
 public class MainActivity extends Activity {
     private static final int REQ = 1001;
     private static final String TMP = "/data/local/tmp";
+    private static final String XPROBE = TMP + "/xprobe32";
+    private static final String KO_BASE = TMP + "/kernelsu-base-6172.ko";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ExecutorService exec = Executors.newSingleThreadExecutor();
@@ -39,6 +41,16 @@ public class MainActivity extends Activity {
     private ScrollView scroll;
     private Button reqBtn;
     private Button runBtn;
+
+    private static final class CmdResult {
+        final int rc;
+        final String out;
+
+        CmdResult(int rc, String out) {
+            this.rc = rc;
+            this.out = out;
+        }
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -113,7 +125,7 @@ public class MainActivity extends Activity {
         row.addView(verifyBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
 
         runBtn = new Button(this);
-        runBtn.setText("开始提权 + insmod");
+        runBtn.setText("一键提权 + 加载 KernelSU");
 
         scroll = new ScrollView(this);
         scroll.setBackgroundColor(0xFF111111);
@@ -124,7 +136,7 @@ public class MainActivity extends Activity {
         log.setTypeface(Typeface.MONOSPACE);
         log.setTextIsSelectable(true);
         log.setPadding(gap, gap, gap, gap);
-        log.setText("[console] 就绪\n");
+        log.setText("[console] 就绪\n[console] 需要设备已启动 Shizuku 并授权\n");
         scroll.addView(log, new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
 
@@ -165,7 +177,7 @@ public class MainActivity extends Activity {
         } else if (!g) {
             s = "Shizuku 已运行，尚未授权：点“请求 Shizuku 权限”并在弹窗允许";
         } else {
-            s = "Shizuku 已授权，可以开始";
+            s = "Shizuku 已授权，可以开始一键提权";
         }
         status.setText(s);
         reqBtn.setEnabled(p && !g);
@@ -188,78 +200,48 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void verifyShell() {
-        if (!isReady()) return;
-        exec.execute(() -> {
-            try {
-                append("[verify] 通过 Shizuku 执行: id; getenforce; boot_id");
-                sh(new String[]{"sh", "-c", "id; getenforce; cat /proc/sys/kernel/random/boot_id"}, null);
-                append("[verify] done");
-            } catch (Throwable t) {
-                append("[verify] ERROR: " + Log.getStackTraceString(t));
-            }
+    private void appendStream(String chunk) {
+        ui.post(() -> {
+            log.append(chunk);
+            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         });
     }
 
-    private void chain() {
-        try {
-            append("[app] === 1/4 推送 timer 到 " + TMP + " ===");
-            byte[] timer = asset("timer_pd2339");
-            append("[app] timer bytes=" + timer.length);
-            sh(new String[]{"sh", "-c",
-                    "cat > /data/local/tmp/timer_pd2339 && chmod 755 /data/local/tmp/timer_pd2339 && echo pushed"},
-                    timer);
-
-            append("[app] === 2/4 推送 ko（按当前 boot_id 命名） ===");
-            byte[] ko = asset("kernelsu-fresh-device.ko");
-            append("[app] ko bytes=" + ko.length);
-            sh(new String[]{"sh", "-c",
-                    "B=$(cut -c1-8 /proc/sys/kernel/random/boot_id); "
-                            + "D=/data/local/tmp/kernelsu-fresh-device-$B.ko; "
-                            + "cat > $D && chmod 644 $D && echo \"ko=$D boot=$B\""},
-                    ko);
-
-            append("[app] === 3/4 A 轮：shell tp_off ===");
-            sh(new String[]{"sh", "-c",
-                    "cd /data/local/tmp && ./timer_pd2339 shell tp_off"},
-                    "id\ngetenforce\ncat /proc/sys/kernel/random/boot_id\nexit\n"
-                            .getBytes(StandardCharsets.UTF_8));
-
-            append("[app] === 4/4 B 轮：fake tp_off（insmod） ===");
-            sh(new String[]{"sh", "-c",
-                    "cd /data/local/tmp && ./timer_pd2339 fake tp_off"},
-                    new byte[0]);
-
-            append("[app] chain finished");
-        } catch (Throwable t) {
-            append("[app] ERROR: " + Log.getStackTraceString(t));
-        } finally {
-            ui.post(() -> runBtn.setEnabled(true));
-        }
-    }
-
-    private byte[] asset(String name) throws Exception {
-        try (InputStream in = getAssets().open(name)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[65536];
-            int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            return out.toByteArray();
-        }
-    }
-
-    private void sh(String[] cmd, byte[] stdin) throws Exception {
+    private IShizukuService service() {
         IShizukuService svc = IShizukuService.Stub.asInterface(Shizuku.getBinder());
         if (svc == null) throw new IllegalStateException("Shizuku binder not available");
-        IRemoteProcess rp = svc.newProcess(cmd, null, TMP);
+        return svc;
+    }
+
+    private void pump(ParcelFileDescriptor pfd, ByteArrayOutputStream cap) {
+        try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(pfd)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                if (cap != null) {
+                    synchronized (cap) {
+                        cap.write(buf, 0, n);
+                    }
+                }
+                appendStream(new String(buf, 0, n, StandardCharsets.UTF_8));
+            }
+        } catch (Throwable t) {
+            append("[pump] " + t);
+        }
+    }
+
+    private CmdResult runCmd(String shellCmd, byte[] stdin, boolean capture) throws Exception {
+        IShizukuService svc = service();
+        IRemoteProcess rp = svc.newProcess(new String[]{"sh", "-c", shellCmd}, null, TMP);
         ParcelFileDescriptor outPfd = rp.getOutputStream();
         ParcelFileDescriptor inPfd = rp.getInputStream();
         ParcelFileDescriptor errPfd = rp.getErrorStream();
 
-        Thread out = new Thread(() -> pump(new ParcelFileDescriptor.AutoCloseInputStream(inPfd)));
-        Thread err = new Thread(() -> pump(new ParcelFileDescriptor.AutoCloseInputStream(errPfd)));
-        out.start();
-        err.start();
+        ByteArrayOutputStream cap = capture ? new ByteArrayOutputStream() : null;
+        Thread tOut = new Thread(() -> pump(inPfd, cap));
+        Thread tErr = new Thread(() -> pump(errPfd, cap));
+        tOut.start();
+        tErr.start();
 
         try (OutputStream os = new ParcelFileDescriptor.AutoCloseOutputStream(outPfd)) {
             if (stdin != null && stdin.length > 0) {
@@ -268,25 +250,107 @@ public class MainActivity extends Activity {
             }
         }
 
-        out.join();
-        err.join();
+        tOut.join();
+        tErr.join();
         int rc = rp.waitFor();
-        append("[app] exit=" + rc);
+        String out = "";
+        if (cap != null) {
+            synchronized (cap) {
+                out = cap.toString(StandardCharsets.UTF_8.name());
+            }
+        }
+        return new CmdResult(rc, out);
     }
 
-    private void pump(InputStream in) {
-        if (in == null) return;
+    private void pushAsset(String assetName, String remotePath, String mode) throws Exception {
+        append("[app] 推送 " + assetName + " -> " + remotePath);
+        InputStream is = getAssets().open(assetName);
         try {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                String s = new String(buf, 0, n, StandardCharsets.UTF_8);
-                ui.post(() -> {
-                    log.append(s);
-                    scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
-                });
+            IShizukuService svc = service();
+            String cmd = "cat > '" + remotePath + "' && chmod " + mode + " '" + remotePath + "'";
+            IRemoteProcess rp = svc.newProcess(new String[]{"sh", "-c", cmd}, null, TMP);
+            ParcelFileDescriptor outPfd = rp.getOutputStream();
+            ParcelFileDescriptor inPfd = rp.getInputStream();
+            ParcelFileDescriptor errPfd = rp.getErrorStream();
+
+            Thread tOut = new Thread(() -> pump(inPfd, null));
+            Thread tErr = new Thread(() -> pump(errPfd, null));
+            tOut.start();
+            tErr.start();
+
+            long total = 0;
+            try (OutputStream os = new ParcelFileDescriptor.AutoCloseOutputStream(outPfd)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = is.read(buf)) > 0) {
+                    os.write(buf, 0, n);
+                    total += n;
+                }
+                os.flush();
             }
-        } catch (Throwable ignored) {
+
+            tOut.join();
+            tErr.join();
+            int rc = rp.waitFor();
+            append("[app] push " + assetName + " bytes=" + total + " rc=" + rc);
+            if (rc != 0) throw new IllegalStateException("push failed rc=" + rc);
+        } finally {
+            is.close();
+        }
+    }
+
+    private void verifyShell() {
+        if (!isReady()) return;
+        exec.execute(() -> {
+            try {
+                append("[verify] 通过 Shizuku 执行: id; getenforce; boot_id");
+                CmdResult r = runCmd("id; getenforce; cat /proc/sys/kernel/random/boot_id", null, false);
+                append("[verify] exit=" + r.rc);
+            } catch (Throwable t) {
+                append("[verify] ERROR: " + Log.getStackTraceString(t));
+            }
+        });
+    }
+
+    private void chain() {
+        try {
+            append("[app] === 检查 KernelSU 状态 ===");
+            CmdResult pre = runCmd(
+                    "if grep -q '^kernelsu ' /proc/modules 2>/dev/null; then "
+                            + "/system/bin/su -c id 2>/dev/null; fi",
+                    null, true);
+            if (pre.out.contains("uid=0(root)")) {
+                append("[app] KernelSU 已在本 boot 生效，跳过提权");
+                append("[app] exit=" + pre.rc);
+                return;
+            }
+
+            append("[app] === 1/4 推送 xprobe32 ===");
+            pushAsset("xprobe32", XPROBE, "755");
+            append("[app] === 2/4 推送基础 ko ===");
+            pushAsset("kernelsu-base-6172.ko", KO_BASE, "644");
+            append("[app] === sync ===");
+            CmdResult sync = runCmd("sync", null, false);
+            append("[app] sync exit=" + sync.rc);
+
+            append("[app] === 3/4 运行 xprobe32 (0 x6 300 24 128) ===");
+            CmdResult ex = runCmd("cd /data/local/tmp && ./xprobe32 0 x6 300 24 128", null, false);
+            append("[app] xprobe32 exit=" + ex.rc);
+
+            append("[app] === 4/4 验证 root ===");
+            CmdResult post = runCmd(
+                    "/system/bin/su -c 'id; getenforce' 2>&1; echo '---'; "
+                            + "cat /proc/modules | grep '^kernelsu '",
+                    null, true);
+            if (post.out.contains("uid=0(root)") && post.out.contains("kernelsu ")) {
+                append("[app] SUCCESS: 提权成功且 KernelSU 已加载");
+            } else {
+                append("[app] FAIL: 未检测到 root 或 kernelsu 模块 exit=" + post.rc);
+            }
+        } catch (Throwable t) {
+            append("[app] ERROR: " + Log.getStackTraceString(t));
+        } finally {
+            ui.post(() -> runBtn.setEnabled(true));
         }
     }
 }

@@ -46,12 +46,14 @@ import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
+import com.sukisu.nova.ui.component.miuix.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.FileDownloads
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.FileDownloads
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -91,7 +93,7 @@ fun KernelFlashMiuix(
                     ),
                     color = barColor,
                     navigationIcon = {
-                        IconButton(
+                        GlassIconButton(
                             modifier = Modifier.padding(start = 16.dp),
                             onClick = actions.onBack
                         ) {
@@ -100,19 +102,19 @@ fun KernelFlashMiuix(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground
                             )
                         }
                     },
                     actions = {
-                        IconButton(
+                        GlassIconButton(
                             modifier = Modifier.padding(end = 16.dp),
                             onClick = { actions.onSaveLog(logText) }
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.FileDownloads,
+                                imageVector = MiuixIcons.Symbol.FileDownloads.toImageVector(),
                                 contentDescription = stringResource(id = R.string.save_log),
                                 tint = colorScheme.onBackground
                             )

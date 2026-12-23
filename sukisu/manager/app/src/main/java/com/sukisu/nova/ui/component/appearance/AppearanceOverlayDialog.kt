@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text as MaterialText
@@ -45,6 +46,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.LocalUiMode
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.component.material.ExpressiveDialog
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.util.AppearanceOverlayData
 import com.sukisu.nova.ui.util.AppearanceOverlayStore
 import kotlinx.coroutines.Dispatchers
@@ -326,9 +328,9 @@ private fun AppearanceEditor(
                 .border(1.dp, outlineColor.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
                 .padding(12.dp),
         ) {
+            val editorFieldState = rememberControlledTextFieldState(text, onTextChange)
             BasicTextField(
-                value = text,
-                onValueChange = onTextChange,
+                state = editorFieldState,
                 textStyle = TextStyle(
                     color = onSurface,
                     fontFamily = FontFamily.Monospace,

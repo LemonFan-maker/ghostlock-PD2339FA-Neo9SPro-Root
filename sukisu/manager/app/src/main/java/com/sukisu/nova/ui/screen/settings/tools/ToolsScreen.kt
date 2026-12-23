@@ -16,7 +16,6 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.LocalUiMode
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.navigation3.LocalNavigator
-import com.sukisu.nova.ui.navigation3.Route
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -99,9 +98,6 @@ fun ToolsScreen() {
         },
         onRestoreAllowlist = {
             restoreLauncher.launch(arrayOf("*/*"))
-        },
-        onOpenKernelModules = {
-            navigator.push(Route.KernelModules)
         },
     )
 

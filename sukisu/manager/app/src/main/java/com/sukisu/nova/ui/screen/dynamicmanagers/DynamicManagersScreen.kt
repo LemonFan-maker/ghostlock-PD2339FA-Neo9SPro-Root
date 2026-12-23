@@ -59,7 +59,7 @@ fun DynamicManagersScreen() {
     LaunchedEffect(Unit) {
         launch {
             installedApps = withContext(Dispatchers.IO) {
-                SuperUserRepositoryImpl().getAppList().getOrNull()?.first.orEmpty()
+                SuperUserRepositoryImpl().getAppList().getOrNull()?.suApps.orEmpty()
             }
         }
         refresh()
@@ -70,7 +70,7 @@ fun DynamicManagersScreen() {
         error = null
         try {
             apps = withContext(Dispatchers.IO) {
-                SuperUserRepositoryImpl().getAppList().getOrThrow().first
+                SuperUserRepositoryImpl().getAppList().getOrThrow().suApps
                     .filter { app ->
                         app.packageName != ksuApp.packageName &&
                                 app.packageInfo.applicationInfo?.let { info ->

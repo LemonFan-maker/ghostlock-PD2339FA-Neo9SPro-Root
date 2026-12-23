@@ -48,11 +48,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Opacity
 import androidx.compose.material.icons.rounded.CallToAction
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.Crop
@@ -68,6 +70,7 @@ import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Pin
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.PlayCircle
 import com.sukisu.nova.ui.component.Storefront
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Star
@@ -75,7 +78,6 @@ import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Warning
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Swipe
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.runtime.Composable
@@ -107,10 +109,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.materialkolor.PaletteStyle
+import com.sukisu.nova.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppScaffold
 import com.sukisu.nova.ui.component.miuix.ScaleDialog
 import com.sukisu.nova.ui.component.bottombar.BottomBarDestination
@@ -154,10 +157,12 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import com.sukisu.nova.ui.theme.backgroundAwareCardColors
 import com.sukisu.nova.ui.theme.backgroundAwareColor
-import top.yukonga.miuix.kmp.basic.TopAppBar
+import com.sukisu.nova.ui.component.miuix.TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.symbol.toImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
@@ -244,7 +249,6 @@ fun ColorPaletteScreenMiuix(
         blurDraft.roundToInt(),
         scrimDraft.roundToInt(),
         state.enableFloatingBottomBar,
-        state.enableFloatingBottomBarBlur,
         state.enableNavigationBadge,
         state.pageScale,
         state.customHomeTitle,
@@ -273,7 +277,6 @@ fun ColorPaletteScreenMiuix(
             backgroundBlurPercent = blurDraft.roundToInt(),
             backgroundScrimPercent = scrimDraft.roundToInt(),
             floatingBottomBar = state.enableFloatingBottomBar,
-            floatingBottomBarBlur = state.enableFloatingBottomBarBlur,
             navigationBadge = state.enableNavigationBadge,
             pageScale = state.pageScale,
             customHomeTitle = state.customHomeTitle,
@@ -372,7 +375,7 @@ fun ColorPaletteScreenMiuix(
                     color = barColor,
                     title = customText(CustomTextKey.PAGE_APPEARANCE),
                     navigationIcon = {
-                        IconButton(
+                        GlassIconButton(
                             onClick = actions.onBack
                         ) {
                             val layoutDirection = LocalLayoutDirection.current
@@ -380,7 +383,7 @@ fun ColorPaletteScreenMiuix(
                                 modifier = Modifier.graphicsLayer {
                                     if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                 },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.Back.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground
                             )
@@ -478,6 +481,35 @@ fun ColorPaletteScreenMiuix(
                         }
                         val hasCustomBg = state.customBackgroundUri.isNotEmpty()
                         val usingSystemWallpaper = state.useSystemWallpaper
+                        val hasDynamicBg = state.dynamicWallpaperPath.isNotEmpty()
+                        val dynamicWallpaperFile = state.dynamicWallpaperPath
+                            .takeIf { it.isNotEmpty() }
+                            ?.let(::File)
+                        val dynamicWallpaperKind = dynamicWallpaperFile
+                            ?.let { ImageStorage.dynamicWallpaperKind(it.absolutePath) }
+                        val dynamicWallpaperSize = dynamicWallpaperFile
+                            ?.takeIf { it.isFile }
+                            ?.length() ?: 0L
+                        val dynamicWallpaperSummary = if (
+                            dynamicWallpaperKind != null && dynamicWallpaperSize > 0L
+                        ) {
+                            val format = if (
+                                dynamicWallpaperKind == ImageStorage.DynamicWallpaperKind.MP4
+                            ) {
+                                "MP4"
+                            } else {
+                                "WebP"
+                            }
+                            listOf(
+                                format,
+                                android.text.format.Formatter.formatShortFileSize(
+                                    context,
+                                    dynamicWallpaperSize,
+                                ),
+                            ).joinToString(" · ")
+                        } else {
+                            stringResource(id = R.string.dynamic_wallpaper_settings_summary)
+                        }
 
                     if (selectedCategory == ThemeSettingsCategory.COLORS) {
                     AppCard(
@@ -536,6 +568,22 @@ fun ColorPaletteScreenMiuix(
                                     checked = state.miuixMonet,
                                     onCheckedChange = {
                                         actions.onSetMiuixMonet(it)
+                                    }
+                                )
+                                SwitchPreference(
+                                    title = stringResource(id = R.string.settings_theme_pure_black),
+                                    summary = stringResource(id = R.string.settings_theme_pure_black_summary),
+                                    startAction = {
+                                        Icon(
+                                            Icons.Rounded.Wallpaper,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                            contentDescription = stringResource(id = R.string.settings_theme_pure_black),
+                                            tint = colorScheme.onBackground
+                                        )
+                                    },
+                                    checked = state.miuixPureBlack,
+                                    onCheckedChange = {
+                                        actions.onSetMiuixPureBlack(it)
                                     }
                                 )
 
@@ -760,6 +808,28 @@ fun ColorPaletteScreenMiuix(
                                         )
                                     }
                                 }
+                                HorizontalDivider()
+                                BasicComponent(
+                                    title = stringResource(id = R.string.dynamic_wallpaper_title),
+                                    summary = dynamicWallpaperSummary,
+                                    startAction = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayCircle,
+                                            modifier = Modifier.padding(end = 6.dp),
+                                            contentDescription = stringResource(id = R.string.dynamic_wallpaper_title),
+                                            tint = colorScheme.onBackground
+                                        )
+                                    },
+                                    endActions = {
+                                        if (state.dynamicWallpaperPath.isNotEmpty()) {
+                                            MiuixTextButtonAffectedByBackground(
+                                                text = stringResource(id = R.string.settings_clear),
+                                                onClick = { actions.onClearDynamicWallpaper(context) }
+                                            )
+                                        }
+                                    },
+                                    onClick = actions.onOpenDynamicWallpaper,
+                                )
                                 if (usingSystemWallpaper || hasCustomBg) {
                                     HorizontalDivider()
                                     SwitchPreference(
@@ -814,7 +884,7 @@ fun ColorPaletteScreenMiuix(
                                     )
                                 }
 
-                                if (usingSystemWallpaper || hasCustomBg) {
+                                if (usingSystemWallpaper || hasCustomBg || hasDynamicBg) {
                                     HorizontalDivider()
                                     BasicComponent(
                                         title = stringResource(id = R.string.settings_background_appearance),
@@ -1038,6 +1108,28 @@ fun ColorPaletteScreenMiuix(
                             exit = shrinkVertically() + fadeOut(),
                         ) {
                             Column {
+                                val dynamicHomeCardFile = state.dynamicHomeCardPath
+                                    .takeIf { it.isNotEmpty() }?.let(::File)
+                                val dynamicHomeCardKind = dynamicHomeCardFile
+                                    ?.let { ImageStorage.dynamicWallpaperKind(it.absolutePath) }
+                                val dynamicHomeCardSize = dynamicHomeCardFile
+                                    ?.takeIf { it.isFile }?.length() ?: 0L
+                                val dynamicHomeCardSummary = if (
+                                    dynamicHomeCardKind != null && dynamicHomeCardSize > 0L
+                                ) {
+                                    val format = if (
+                                        dynamicHomeCardKind == ImageStorage.DynamicWallpaperKind.MP4
+                                    ) "MP4" else "WebP"
+                                    listOf(
+                                        format,
+                                        android.text.format.Formatter.formatShortFileSize(
+                                            context,
+                                            dynamicHomeCardSize,
+                                        ),
+                                    ).joinToString(" · ")
+                                } else {
+                                    stringResource(R.string.dynamic_home_card_summary)
+                                }
                                 HorizontalDivider()
                                 TabRowWithContour(
                                     tabs = listOf(
@@ -1078,7 +1170,29 @@ fun ColorPaletteScreenMiuix(
                                         )
                                     },
                                 )
-                                if (state.homeLayout == HomeLayout.CLASSIC && state.homeCardImagePath.isNotBlank()) {
+                                HorizontalDivider()
+                                BasicComponent(
+                                    title = stringResource(id = R.string.dynamic_home_card_title),
+                                    summary = dynamicHomeCardSummary,
+                                    startAction = {
+                                        Icon(
+                                            Icons.Rounded.PlayCircle,
+                                            modifier = Modifier.padding(end = 8.dp),
+                                            contentDescription = stringResource(R.string.dynamic_home_card_title),
+                                            tint = colorScheme.onBackground,
+                                        )
+                                    },
+                                    endActions = {
+                                        if (state.dynamicHomeCardPath.isNotBlank()) {
+                                            MiuixTextButtonAffectedByBackground(
+                                                text = stringResource(id = R.string.settings_clear),
+                                                onClick = { actions.onClearDynamicHomeCard(context) }
+                                            )
+                                        }
+                                    },
+                                    onClick = actions.onOpenDynamicHomeCard,
+                                )
+                                if (state.homeLayout == HomeLayout.CLASSIC && (state.homeCardImagePath.isNotBlank() || state.dynamicHomeCardPath.isNotBlank())) {
                                     SwitchPreference(
                                         title = stringResource(id = R.string.settings_hide_home_card_decoration),
                                         summary = stringResource(R.string.settings_hide_home_card_decoration_summary),
@@ -1234,16 +1348,20 @@ fun ColorPaletteScreenMiuix(
                                     )
                                     }
                                 }
+                                val hasAnyCardImage = state.homeCardImagePath.isNotBlank() ||
+                                    state.dynamicHomeCardPath.isNotBlank()
                                 val canUseStickers = state.homeLayout == HomeLayout.CLASSIC || (
                                     state.homeCardImageStyle == HomeCardImageStyle.BANNER &&
-                                        state.homeCardImagePath.isNotBlank() &&
+                                        hasAnyCardImage &&
                                         (state.backgroundPath.isNotBlank() ||
+                                            state.dynamicWallpaperPath.isNotEmpty() ||
                                             state.showHomeCardImageWithoutBackground)
                                     )
                                 val stickerBlockedByBackground =
                                     state.homeCardImageStyle == HomeCardImageStyle.BANNER &&
-                                        state.homeCardImagePath.isNotBlank() &&
+                                        hasAnyCardImage &&
                                         state.backgroundPath.isBlank() &&
+                                        state.dynamicWallpaperPath.isEmpty() &&
                                         !state.showHomeCardImageWithoutBackground
                                 if (canUseStickers) {
                                 BasicComponent(
@@ -1595,24 +1713,6 @@ fun ColorPaletteScreenMiuix(
                                 actions.onSetEnableFloatingBottomBar(it)
                             }
                         )
-                        AnimatedVisibility(visible = state.enableFloatingBottomBar && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            SwitchPreference(
-                                title = stringResource(id = R.string.settings_enable_glass),
-                                summary = stringResource(id = R.string.settings_enable_glass_summary),
-                                startAction = {
-                                    Icon(
-                                        Icons.Rounded.WaterDrop,
-                                        modifier = Modifier.padding(end = 6.dp),
-                                        contentDescription = stringResource(id = R.string.settings_enable_glass),
-                                        tint = colorScheme.onBackground
-                                    )
-                                },
-                                checked = state.enableFloatingBottomBarBlur,
-                                onCheckedChange = {
-                                    actions.onSetEnableFloatingBottomBarBlur(it)
-                                }
-                            )
-                        }
                         SwitchPreference(
                             title = stringResource(id = R.string.settings_navigation_badge),
                             summary = stringResource(id = R.string.settings_navigation_badge_summary),
@@ -1695,7 +1795,6 @@ fun ColorPaletteScreenMiuix(
                             items = listOf(
                                 stringResource(id = R.string.settings_pager_gesture_native),
                                 stringResource(id = R.string.settings_pager_gesture_cross_axis),
-                                stringResource(id = R.string.settings_pager_gesture_ios_like),
                             ),
                             startAction = {
                                 Icon(
@@ -1705,7 +1804,7 @@ fun ColorPaletteScreenMiuix(
                                     tint = colorScheme.onBackground,
                                 )
                             },
-                            selectedIndex = uiState.pagerInterceptionMode.coerceIn(0, 2),
+                            selectedIndex = uiState.pagerInterceptionMode.coerceIn(0, 1),
                             onSelectedIndexChange = actions.onSetPagerInterceptionMode,
                         )
 
@@ -1986,12 +2085,14 @@ fun ColorPaletteScreenMiuix(
                 onDismissRequest = { showHomeTitleDialog = false },
                 content = {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val homeTitleFieldState = rememberControlledTextFieldState(homeTitleDraft) {
+                            homeTitleDraft = it
+                        }
                         TextField(
-                            value = homeTitleDraft,
-                            onValueChange = { homeTitleDraft = it },
+                            state = homeTitleFieldState,
                             label = stringResource(R.string.settings_home_title),
                             modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             useLabelAsPlaceholder = homeTitleDraft.isEmpty(),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2090,6 +2191,10 @@ fun ColorPaletteScreenMiuix(
         hasImageEffects = state.imageEffectsPresent,
         immersiveHome = state.homeLayout == HomeLayout.IMMERSIVE,
         hasBottomBarIcons = uiState.bottomBarIcons.isNotEmpty(),
+        hasDynamicWallpaper = state.dynamicWallpaperPath.isNotBlank() ||
+            state.adaptiveDraftDynamicWallpaper,
+        hasDynamicHomeCard = state.dynamicHomeCardPath.isNotBlank() ||
+            state.adaptiveDraftDynamicHomeCard,
         onUpload = { options ->
             showExportDialog = false
             actions.onUploadTheme(context, options)
@@ -2185,7 +2290,7 @@ private fun MiuixCategoryGrid(
         insideMargin = PaddingValues(8.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ThemeSettingsCategory.entries.chunked(4).forEach { row ->
+            ThemeSettingsCategory.entries.chunked(3).forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -2326,4 +2431,3 @@ private fun MiuixBackgroundSliderSection(
         }
     }
 }
-

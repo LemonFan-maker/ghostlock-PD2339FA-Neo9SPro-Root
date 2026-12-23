@@ -1,6 +1,5 @@
 package com.sukisu.nova.ui.screen.flash
 
-import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.LocalActivity
 import androidx.compose.material3.SnackbarHostState
@@ -31,8 +30,19 @@ import com.sukisu.nova.ui.util.reboot
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
+/** Whether this operation (or a chained sequence) writes the boot image. */
+private fun FlashIt.containsFlashBoot(): Boolean = when (this) {
+    is FlashIt.FlashBoot -> true
+    is FlashIt.Sequence -> steps.any { it.containsFlashBoot() }
+    else -> false
+}
+
 @Composable
-fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
+fun FlashScreen(
+    flashIt: FlashIt,
+    onBackEnabledChange: (Boolean) -> Unit,
+    onModuleFlashFinished: () -> Unit,
+) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -41,13 +51,20 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
     val logContent = remember { StringBuilder() }
     var showRebootAction by rememberSaveable { mutableStateOf(false) }
     var flashingStatus by rememberSaveable { mutableStateOf(FlashingStatus.FLASHING) }
-    val needJailbreakWarning = flashIt is FlashIt.FlashBoot && Natives.isLateLoadMode
+    var actionInProgress by rememberSaveable { mutableStateOf(false) }
+    var autoCloseCancelled by rememberSaveable { mutableStateOf(false) }
+    var hasStartedFlashing by rememberSaveable { mutableStateOf(false) }
+    val needJailbreakWarning =
+        Natives.isLateLoadMode && flashIt.containsFlashBoot()
     // Soft reboot keeps the jailbreak and still applies modules
     val softReboot = flashIt is FlashIt.FlashModules && isSoftRebootPreferred()
     var flashingEnabled by rememberSaveable { mutableStateOf(!needJailbreakWarning) }
+    var warningDismissed by remember { mutableStateOf(false) }
     val uiMode = LocalUiMode.current
     val snackbarHost = remember { SnackbarHostState() }
     val backEnabled = flashingStatus != FlashingStatus.FLASHING
+
+    fun isWarningPending() = needJailbreakWarning && !flashingEnabled && !warningDismissed
 
     SideEffect { onBackEnabledChange(backEnabled) }
     NavigationBackHandler(
@@ -72,22 +89,29 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
         logContent = logContent,
         onTextUpdate = { text = it },
         onShowRebootChange = { showRebootAction = it },
-        onFlashingStatusChange = { flashingStatus = it },
+        onFlashingStatusChange = { status ->
+            flashingStatus = status
+            if (flashIt is FlashIt.FlashModules) onModuleFlashFinished()
+        },
         enabled = flashingEnabled,
+        hasStarted = hasStartedFlashing,
+        onFlashStarted = { hasStartedFlashing = true },
     )
 
-    LaunchedEffect(flashingStatus, flashIt) {
-        if (flashingStatus == FlashingStatus.SUCCESS && flashIt is FlashIt.FlashModules) {
-            val intent = activity?.intent
-            val isFromExternalIntent = intent?.action?.let { action ->
-                action == Intent.ACTION_VIEW ||
-                        action == Intent.ACTION_SEND ||
-                        action == Intent.ACTION_SEND_MULTIPLE
-            } ?: false
-
-            if (isFromExternalIntent) {
-                delay(1000.milliseconds)
-                activity.finish()
+    LaunchedEffect(flashingStatus, flashIt, autoCloseCancelled) {
+        if (
+            flashingStatus == FlashingStatus.SUCCESS &&
+            !autoCloseCancelled &&
+            flashIt is FlashIt.FlashModules &&
+            flashIt.uris.size > 1
+        ) {
+            delay(2500.milliseconds)
+            if (!autoCloseCancelled && !actionInProgress) {
+                if (flashIt.fromExternalIntent) {
+                    activity?.finish()
+                } else {
+                    navigator.pop()
+                }
             }
         }
     }
@@ -96,21 +120,41 @@ fun FlashScreen(flashIt: FlashIt, onBackEnabledChange: (Boolean) -> Unit) {
         text = text,
         showRebootAction = showRebootAction,
         flashingStatus = flashingStatus,
-        showJailbreakWarning = needJailbreakWarning && !flashingEnabled,
+        showJailbreakWarning = isWarningPending(),
         rebootLabelRes = if (softReboot) R.string.reboot_soft else R.string.reboot,
+        actionInProgress = actionInProgress,
     )
+    val saveLogAction = saveLog(logContent, scope, fallbackText = text) { showMessage(it) }
     val actions = FlashScreenActions(
         onBack = dropUnlessResumed { if (backEnabled) navigator.pop() },
-        onSaveLog = saveLog(logContent, scope) { showMessage(it) },
+        onSaveLog = {
+            if (flashingStatus == FlashingStatus.SUCCESS) {
+                autoCloseCancelled = true
+            }
+            saveLogAction()
+        },
         onReboot = {
+            autoCloseCancelled = true
+            actionInProgress = true
             scope.launch {
                 withContext(Dispatchers.IO) {
                     reboot(if (softReboot) "soft_reboot" else "")
                 }
             }
         },
-        onConfirmJailbreakWarning = { flashingEnabled = true },
-        onDismissJailbreakWarning = dropUnlessResumed { navigator.pop() },
+        onClose = dropUnlessResumed { navigator.pop() },
+        onConfirmJailbreakWarning = { if (isWarningPending()) flashingEnabled = true },
+        onDismissJailbreakWarning = dropUnlessResumed {
+            if (isWarningPending()) {
+                warningDismissed = true
+                navigator.pop()
+            }
+        },
+        onUserInteraction = {
+            if (flashingStatus == FlashingStatus.SUCCESS) {
+                autoCloseCancelled = true
+            }
+        },
     )
 
     when (LocalUiMode.current) {

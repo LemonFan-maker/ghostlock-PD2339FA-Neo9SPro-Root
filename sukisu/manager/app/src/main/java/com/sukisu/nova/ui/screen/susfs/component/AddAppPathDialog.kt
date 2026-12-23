@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -18,6 +19,7 @@ import com.sukisu.nova.R
 import com.sukisu.nova.ui.LocalUiMode
 import com.sukisu.nova.ui.UiMode
 import com.sukisu.nova.ui.component.AppIconImage
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.component.miuix.AppCard
 import com.sukisu.nova.ui.screen.susfs.util.AppInfo
 import com.sukisu.nova.ui.theme.backgroundAwareColor
@@ -58,10 +60,11 @@ fun AddAppPathDialog(
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (miuix) {
+                val queryFieldState = rememberControlledTextFieldState(query) { query = it }
                 MiuixTextField(
-                    value = query, onValueChange = { query = it },
+                    state = queryFieldState,
                     label = stringResource(R.string.search_apps), useLabelAsPlaceholder = true,
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine, modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 OutlinedTextField(

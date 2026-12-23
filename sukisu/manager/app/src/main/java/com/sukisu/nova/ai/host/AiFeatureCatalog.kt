@@ -549,8 +549,8 @@ object AiFeatureCatalog : AiFeatureService {
             ),
             entry(
                 id = "kernel_modules",
-                title = "Kernel module blocklist",
-                summary = "Read the active block_modules list, boot config, loaded modules and dependency chains.",
+                title = "Kernel module installer",
+                summary = "Install .ko modules, choose how they load, and control boot-time loading.",
                 target = ManagerAiTarget.Push(Route.KernelModules),
                 supported = root,
                 reason = ROOT_REASON,

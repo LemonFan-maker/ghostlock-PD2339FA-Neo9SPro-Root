@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import com.sukisu.nova.R
-import com.sukisu.nova.ui.kernelFlash.util.AssetsUtil
+import com.sukisu.nova.ui.navigation3.deleteExternalZipCache
+import com.sukisu.nova.ui.kernelFlash.util.AnyKernelPatcher
 import com.sukisu.nova.ui.kernelFlash.util.KpmTools
+import com.sukisu.nova.ui.util.getKsuDaemonPath
 import com.sukisu.nova.ui.util.getRootShell
 import com.sukisu.nova.ui.util.install
+import com.sukisu.nova.ui.util.installKpmKernelModule
 import com.sukisu.nova.ui.util.rootAvailable
 import com.topjohnwu.superuser.ShellUtils
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -72,7 +75,9 @@ class HorizonKernelWorker(
     private val uri: Uri,
     private val slot: String? = null,
     private val kpmPatchEnabled: Boolean = false,
-    private val kpmUndoPatch: Boolean = false
+    private val kpmUndoPatch: Boolean = false,
+    private val kpmModuleEnabled: Boolean = false,
+    private val kpmModuleUri: Uri? = null
 ) : Thread() {
     private val sessionDir = File(context.filesDir, "kernel_flash")
     private val filePath = File(sessionDir, "kernel.zip").absolutePath
@@ -150,6 +155,23 @@ class HorizonKernelWorker(
             } catch (e: Exception) {
                 state.updateStep("ksud update skipped: ${e.message}")
             }
+
+            // A new kernel only takes effect after the reboot, so the kpm.ko is
+            // staged for ksud's boot stage instead of being loaded into the
+            // kernel that is still running.
+            if (kpmModuleEnabled) {
+                state.updateStep(context.getString(R.string.kpm_module_installing))
+                val result = installKpmKernelModule(
+                    customModule = kpmModuleUri,
+                    persist = true,
+                    onStdout = state::addLog,
+                    onStderr = state::addLog,
+                    loadNow = false,
+                )
+                if (result.code != 0) {
+                    state.addLog(result.err.ifBlank { "KPM kernel module setup failed" })
+                }
+            }
         } catch (e: Exception) {
             failure = e
         } finally {
@@ -158,6 +180,7 @@ class HorizonKernelWorker(
             } catch (e: Exception) {
                 state.addLog("Failed to clean flash directory: ${e.message}")
             }
+            deleteExternalZipCache(context, uri)
             val error = failure
             if (error != null) {
                 state.setError(error.message ?: context.getString(R.string.horizon_unknown_error))
@@ -316,24 +339,20 @@ class HorizonKernelWorker(
         }
         val versionRegex = """\d+\.\d+\.\d+""".toRegex()
         val version = kernelVersion.let { versionRegex.find(it) }?.value ?: ""
-        val toolName = if (version.isNotEmpty()) {
-            val parts = version.split('.')
-            if (parts.size >= 2) {
-                val major = parts[0].toIntOrNull() ?: 0
-                val minor = parts[1].toIntOrNull() ?: 0
-                if (major < 5 || (major == 5 && minor <= 10)) "5_10" else "5_15+"
-            } else {
-                "5_15+"
-            }
-        } else {
-            "5_15+"
+        val ksudPath = getKsuDaemonPath()
+        if (!File(ksudPath).isFile) {
+            throw IOException("Bundled ksud is unavailable: $ksudPath")
         }
-        val toolPath = "${sessionDir.absolutePath}/mkbootfs"
-        AssetsUtil.exportFiles(context, "$toolName-mkbootfs", toolPath)
-        state.addLog("${context.getString(R.string.kernel_version_log, version)} ${context.getString(R.string.tool_version_log, toolName)}")
-        requireCommand(false,
-            $$"sed -i '/chmod -R 755 tools bin;/i cp -f $$toolPath $AKHOME/tools;' $$binaryPath"
-        )
+        val toolFile = File(sessionDir, "mkbootfs")
+        toolFile.writeText(AnyKernelPatcher.buildMkbootfsWrapper(ksudPath))
+        state.addLog("${context.getString(R.string.kernel_version_log, version)} ${context.getString(R.string.tool_version_log, "ksud")}")
+        val binaryFile = File(binaryPath)
+        val patchedBinary = AnyKernelPatcher.injectMkbootfsCopy(binaryFile.readText(), toolFile.absolutePath)
+        val tempBinary = File(binaryFile.parentFile, "${binaryFile.name}.tmp")
+        tempBinary.writeText(patchedBinary)
+        if (!tempBinary.renameTo(binaryFile)) {
+            throw IOException("Failed to update update-binary")
+        }
     }
 
     private fun flash() {
@@ -364,6 +383,8 @@ class HorizonKernelWorker(
                 writer.flush()
             }
 
+            val nonUiLines = Array(40) { "" }
+            var nonUiCount = 0
             process.inputStream.bufferedReader().use { reader ->
                 reader.lineSequence().forEach { line ->
                     if (line.startsWith("ui_print")) {
@@ -381,10 +402,18 @@ class HorizonKernelWorker(
                                 state.updateProgress(0.95f)
                             }
                         }
+                    } else if (line.isNotBlank()) {
+                        nonUiLines[nonUiCount % nonUiLines.size] = line
+                        nonUiCount++
                     }
                 }
             }
             if (process.waitFor() != 0) {
+                val total = nonUiCount.coerceAtMost(nonUiLines.size)
+                val start = if (nonUiCount > nonUiLines.size) nonUiCount % nonUiLines.size else 0
+                for (i in 0 until total) {
+                    state.addLog(nonUiLines[(start + i) % nonUiLines.size])
+                }
                 throw IOException(context.getString(R.string.flash_failed_message))
             }
         } finally {

@@ -20,6 +20,8 @@ import com.sukisu.nova.Natives
 import com.sukisu.nova.data.registry.DownloadVerificationException
 import com.sukisu.nova.data.registry.RegistryDownloadStore
 import com.sukisu.nova.data.registry.copyForInstall
+import com.sukisu.nova.data.script.ScriptRepository.released
+import com.sukisu.nova.data.script.ScriptRepository.root
 import com.sukisu.nova.ksuApp
 import com.sukisu.nova.ui.util.removeAsRoot
 import java.io.File

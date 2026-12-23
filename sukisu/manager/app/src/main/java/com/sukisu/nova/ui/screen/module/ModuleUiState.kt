@@ -58,6 +58,7 @@ sealed interface ModuleEffect {
 @Immutable
 data class ModuleUiState(
     val isRefreshing: Boolean = false,
+    // True after a successful read, including a valid empty module list.
     val hasLoaded: Boolean = false,
     val modules: List<Module> = emptyList(),
     val moduleList: List<Module> = emptyList(),
@@ -88,11 +89,12 @@ data class ModuleActions(
     val onSearchStatusChange: (SearchStatus) -> Unit,
     val onSearchTextChange: (String) -> Unit,
     val onClearSearch: () -> Unit,
-    val onRequestUpdateConfirmation: (Module, ModuleUpdateInfo) -> Unit,
+    val onRequestUpdateConfirmation: suspend (Module, ModuleUpdateInfo) -> Unit,
     val onRequestUninstallConfirmation: (Module) -> Unit,
     val onDismissConfirmRequest: () -> Unit,
     val onConfirmUpdate: (ModuleConfirmRequest.Update) -> Unit,
     val onOpenRepo: () -> Unit,
+    val onOpenKernelModules: () -> Unit,
     val onToggleSortActionFirst: () -> Unit,
     val onToggleSortEnabledFirst: () -> Unit,
     val onToggleSortWebUiFirst: () -> Unit,

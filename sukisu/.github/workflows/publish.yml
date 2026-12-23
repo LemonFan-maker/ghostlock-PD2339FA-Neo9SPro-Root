@@ -1,0 +1,293 @@
+name: Publish Manager
+
+# Publishes the repacked APKs: a rolling `manager-ci` build on main, a
+# `manager-dev` build on dev, and the Telegram upload. Both used to be separate
+# jobs doing the same split-and-sign work twice, so they are one job now.
+#
+# The channel is what keeps the two branches apart: main keeps the tag the
+# manager's CI updater reads, dev gets its own prerelease, and neither overwrites
+# the other's APKs. Any other ref signs nothing and publishes nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      artifacts_run:
+        description: 'Run id holding the Manager artifacts (empty = this run)'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Sign and publish the APKs (disable for pull requests)'
+        required: false
+        default: true
+        type: boolean
+  workflow_call:
+    inputs:
+      artifacts_run:
+        description: 'Run id holding the Manager artifacts (empty = this run)'
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: 'Sign and publish the APKs (disable for pull requests)'
+        required: false
+        default: true
+        type: boolean
+      release_upload:
+        description: 'Upload to the releases Telegram thread'
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  # ci.yml and release.yml both call this job as `publish`, and Forgejo shows
+  # the caller next to the expanded job: a job also called `publish` showed up
+  # as `publish-1`. Distinct id, explicit display name.
+  publish-manager:
+    name: publish-manager
+    if: ${{ inputs.publish }}
+    runs-on: android
+    steps:
+      - name: Checkout
+        env:
+          TOKEN: ${{ secrets.CHECKOUT_TOKEN || vars.CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: /ci/tools/bin/ci-checkout
+
+      - name: Check toolchain
+        run: |
+          set -eux
+          apksigner --version
+          python3 --version
+
+      # One channel per branch. main owns `manager-ci` because the manager's CI
+      # updater reads that tag; a dev push must never replace the build main was
+      # tested with, so dev gets `manager-dev`. Both are prereleases, which keeps
+      # them out of the stable update channel.
+      #
+      # A dispatch from any other ref publishes nothing: it would otherwise
+      # create a release tag per topic branch.
+      - name: Resolve the release channel
+        id: channel
+        run: |
+          set -eu
+          case "${GITHUB_REF_NAME}" in
+            main) channel=ci; title="Manager CI" ;;
+            dev) channel=dev; title="Manager Dev" ;;
+            *)
+              echo "branch ${GITHUB_REF_NAME:-?} has no release channel; keeping the APKs on /ci"
+              echo "publish=false" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+          {
+            echo "publish=true"
+            echo "tag=manager-${channel}"
+            echo "title=${title}"
+          } >> "$GITHUB_OUTPUT"
+          echo "release channel: manager-${channel} (${title})"
+
+      - name: Provide node and the action sources
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_provide_node
+      - name: Download APKs
+        id: download_apks
+        if: ${{ inputs.publish }}
+        continue-on-error: true
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACTS_RUN: ${{ inputs.artifacts_run }}
+          # Codeberg release assets are downloaded anonymously; only the
+          # repository matters.
+          CODEBERG_ARTIFACT_REPO: ${{ vars.CODEBERG_ARTIFACT_REPO || 'zako_nya/SukiSU-CI' }}
+          CODEBERG_ARTIFACT_TOKEN: ${{ secrets.CODEBERG_ARTIFACT_TOKEN || secrets.CODEBERG_TOKEN }}
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_download_artifact sukisu-manager "${GITHUB_WORKSPACE}/apks/Manager" "${ARTIFACTS_RUN:-}"
+
+      - name: Download APKs (Forgejo fallback)
+        if: inputs.publish && steps.download_apks.outcome == 'failure' && inputs.artifacts_run == ''
+        uses: ./.ci-actions/download-artifact
+        with:
+          name: sukisu-manager
+          path: apks/Manager
+
+      - name: Prepare signing inputs
+        if: ${{ inputs.publish }}
+        env:
+          PROD_KEYSTORE: ${{ vars.KEYSTORE || secrets.KEYSTORE }}
+          PROD_KEY_ALIAS: ${{ vars.KEY_ALIAS || secrets.KEY_ALIAS }}
+          PROD_KEYSTORE_PASSWORD: ${{ vars.KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
+          PROD_KEY_PASSWORD: ${{ vars.KEY_PASSWORD || secrets.KEY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$PROD_KEYSTORE"
+          echo "$PROD_KEYSTORE" | base64 -d > key.jks
+          echo "SIGN_KEYSTORE_FILE=key.jks" >> "$GITHUB_ENV"
+          echo "SIGN_KEY_ALIAS=$PROD_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "SIGN_KEYSTORE_PASSWORD=$PROD_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGN_KEY_PASSWORD=$PROD_KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Split and sign by architecture
+        if: ${{ inputs.publish }}
+        run: |
+          set -eu
+          apk="$(find apks/Manager -type f -name '*.apk' | head -n 1)"
+          test -n "$apk"
+          python3 split_apk_by_arch.py             -i "$apk"             -o apks/split             -K "$SIGN_KEYSTORE_FILE"             -A "$SIGN_KEY_ALIAS"             -P "$SIGN_KEYSTORE_PASSWORD"             -S "$SIGN_KEY_PASSWORD"
+          # Each split APK must carry exactly one architecture.
+          for split in apks/split/*.apk; do
+            echo "-- $split"
+            unzip -l "$split" | grep ' lib/' | awk -F/ '{print $2}' | sort -u
+          done
+          # Both the Codeberg release title and the Forgejo one carry the
+          # version code, which is part of the signed split's name:
+          #   SukiSU_Nova_v3.0.0-r1_35100-x86_64-release.apk -> 35100
+          # Anchored on the trailing `-<arch>-<buildType>` so the digit run in
+          # front of the architecture is the one that is read. Not
+          # `${name##*_}`: the `x86_64` split carries an underscore of its own,
+          # and `find` may return it first, which is how build 35100 was
+          # published as "(64)". Parsed once here; the steps below read
+          # $APK_VERSION_CODE.
+          apk="$(find apks/split -type f -name '*.apk' -print -quit)"
+          test -n "$apk"
+          base="${apk##*/}"
+          code="$(printf '%s\n' "$base" \
+            | sed -nE 's/^.*_([0-9]+)-[^-]+(-[^-]+)?-(release|debug)(-spoofed)?\.apk$/\1/p')"
+          case "$code" in
+            '' | *[!0-9]*)
+              echo "cannot parse the version code from ${base}" >&2
+              exit 1
+              ;;
+          esac
+          echo "APK_VERSION_CODE=${code}" >> "$GITHUB_ENV"
+          echo "version code: ${code} (from ${base})"
+
+      - name: Publish rolling build on /ci
+        if: ${{ inputs.publish && steps.channel.outputs.publish == 'true' }}
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          test -n "$(find apks/split -type f -name '*.apk' -print -quit)"
+          tag='${{ steps.channel.outputs.tag }}'
+          title='${{ steps.channel.outputs.title }}'
+          published="${CI_ARTIFACT_ROOT}/${tag}/${GITHUB_SHA}"
+          mkdir -p "$published"
+          cp -f apks/split/*.apk "$published"/
+          {
+            printf '## %s\n\n' "$title"
+            printf -- '- **Branch:** `%s`\n' "$GITHUB_REF_NAME"
+            printf -- '- **Commit:** `%s`\n' "$GITHUB_SHA"
+            printf -- '- **Build:** %s\n\n' "${GITHUB_RUN_NUMBER:-unknown}"
+            printf '> Experimental build; may be unstable.\n\n### Recent changes\n\n'
+            git log -5 --format='- %s (`%h`)' "$GITHUB_SHA"
+          } > "$published/notes.md"
+          echo "published to ${published}"
+
+      # The signed APKs become the assets of the channel's Codeberg release.
+      # The manager polls `releases/tags/manager-ci`, reads the version code out
+      # of the asset name and downloads that APK, so there is no manifest and
+      # no second transport in this path.
+      - name: Publish the signed manager release
+        if: ${{ inputs.publish && steps.channel.outputs.publish == 'true' }}
+        env:
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CODEBERG_REPO: ${{ vars.CODEBERG_REPO || 'zako_nya/SukiSU' }}
+          CODEBERG_TAG: ${{ steps.channel.outputs.tag }}
+          CODEBERG_ASSETS_DIR: apks/split
+          CODEBERG_BODY_FILE: codeberg-notes.md
+          CODEBERG_PRERELEASE: "true"
+        run: |
+          set -eu
+          tag='${{ steps.channel.outputs.tag }}'
+          title='${{ steps.channel.outputs.title }}'
+          code="${APK_VERSION_CODE:?the split step recorded no version code}"
+          export CODEBERG_NAME="${title} (${code})"
+          {
+            echo "# ${title} (${code})"
+            echo
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Branch: \`${GITHUB_REF_NAME}\`"
+            echo "- Run: ${GITHUB_RUN_NUMBER:-unknown}"
+            echo
+            # Only the commit being published: the changelog is the release
+            # notes, and a rolling channel's value is "what is in this build",
+            # not a scrolling history that repeats itself every run.
+            echo "## Latest commit"
+            echo
+            echo '```'
+            git log -1 --format='%B'
+            echo '```'
+          } > codeberg-notes.md
+          echo "publishing ${tag} as a Codeberg release"
+          bash .github/scripts/ci/codeberg-release.sh
+
+      # The summary is written right after the upload: the links are only valid
+      # once Codeberg holds the assets, and a later step failing must not hide
+      # them.
+      - name: Write the job summary
+        if: ${{ inputs.publish && steps.channel.outputs.publish == 'true' }}
+        env:
+          # The summary only needs a token for the "Codeberg is configured"
+          # check, and the repository for the download prefix.
+          CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CODEBERG_REPO: ${{ vars.CODEBERG_REPO || 'zako_nya/SukiSU' }}
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_summary_release \
+            "${{ steps.channel.outputs.title }}" \
+            "${{ steps.channel.outputs.tag }}" \
+            apks/split/*.apk
+
+      # The APKs are Codeberg release assets: the Forgejo release only carries
+      # the link, so the tunnel never sees the APK bytes.
+      #
+      # Consequence: the manager's Forgejo update source has no APK to offer for
+      # this tag; its built-in Codeberg release source does.
+      - name: Point the release at the Codeberg assets
+        if: ${{ inputs.publish && steps.channel.outputs.publish == 'true' }}
+        env:
+          # Dedicated token with write:repository. The built-in GITHUB_TOKEN is
+          # only a fallback: it may lack release permissions on this instance.
+          API_TOKEN: ${{ secrets.RELEASE_API_TOKEN || vars.RELEASE_API_TOKEN || secrets.GITHUB_TOKEN }}
+          CODEBERG_REPO: ${{ vars.CODEBERG_REPO || 'zako_nya/SukiSU' }}
+          CODEBERG_WEB: ${{ vars.CODEBERG_WEB || 'https://codeberg.org' }}
+          RELEASE_TAG: ${{ steps.channel.outputs.tag }}
+          RELEASE_TITLE: ${{ steps.channel.outputs.title }}
+          RELEASE_RECREATE: "true"
+        run: |
+          set -eu
+          code="${APK_VERSION_CODE:?the split step recorded no version code}"
+          # The app parses the version out of the release title, so a name that
+          # does not carry one must fail here rather than publish a broken release.
+          case "$code" in
+            '' | *[!0-9]*) echo "invalid version code: ${code}" >&2; exit 1 ;;
+          esac
+          export RELEASE_NAME="${RELEASE_TITLE} (${code})"
+          export RELEASE_PRERELEASE=true
+          RELEASE_BODY="$(printf 'Rolling %s build from %s. Experimental; may be unstable.\n\n下载 / Download: %s/%s/releases/tag/%s\n' \
+            "$RELEASE_TITLE" "$GITHUB_REF_NAME" "$CODEBERG_WEB" "$CODEBERG_REPO" "$RELEASE_TAG")"
+          export RELEASE_BODY
+          bash .github/scripts/ci/forgejo-release.sh
+
+      # Telegram is delivered from the runner: the APKs are already in this
+      # workspace, so nothing has to be fetched back from Codeberg first. A
+      # delivery failure only costs the notification.
+      - name: Upload to Telegram
+        if: ${{ inputs.publish && steps.channel.outputs.publish == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          TELEGRAM_APK_DIR: apks/split
+          TITLE: ${{ steps.channel.outputs.title }}
+          # dev pushes go to their own topic when one is configured.
+          MESSAGE_THREAD_ID: ${{ (github.ref_name == 'dev' && vars.MESSAGE_DEV_THREAD_ID) || vars.MESSAGE_THREAD_ID }}
+          CHAT_ID: ${{ vars.CHAT_ID || secrets.CHAT_ID }}
+          BOT_TOKEN: ${{ vars.BOT_TOKEN || secrets.BOT_TOKEN }}
+          TG_API_BASE: ${{ vars.TG_API_BASE || 'https://api.telegram.org' }}
+          GITHUB_EVENT: ${{ toJson(github.event) }}
+          RUN_URL: https://git.nya.shirkneko.top:20003/${{ github.repository }}/actions/runs/${{ github.run_number || github.run_id }}
+          BRANCH: ${{ github.ref_name }}
+        run: bash .github/scripts/ci/telegram-upload.sh

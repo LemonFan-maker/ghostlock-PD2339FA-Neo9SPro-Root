@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sukisu.nova.R
 import com.sukisu.nova.ui.component.miuix.AppCard
+import com.sukisu.nova.ui.component.rememberControlledTextFieldState
 import com.sukisu.nova.ui.screen.susfs.component.miuix.BackupRestoreComponentMiuix
 import com.sukisu.nova.ui.screen.susfs.component.miuix.DescriptionCardMiuix
 import com.sukisu.nova.ui.screen.susfs.component.miuix.ResetButtonMiuix
@@ -64,9 +65,9 @@ fun BasicSettingsContentMiuix(
     )
 
     // Uname输入框
+    val unameFieldState = rememberControlledTextFieldState(unameValue, onUnameValueChange)
     TextField(
-        value = unameValue,
-        onValueChange = onUnameValueChange,
+        state = unameFieldState,
         label = stringResource(R.string.susfs_uname_label),
         useLabelAsPlaceholder = true,
         modifier = Modifier
@@ -76,9 +77,9 @@ fun BasicSettingsContentMiuix(
     )
 
     // 构建时间伪装输入框
+    val buildTimeFieldState = rememberControlledTextFieldState(buildTimeValue, onBuildTimeValueChange)
     TextField(
-        value = buildTimeValue,
-        onValueChange = onBuildTimeValueChange,
+        state = buildTimeFieldState,
         label = stringResource(R.string.susfs_build_time_label),
         useLabelAsPlaceholder = true,
         modifier = Modifier

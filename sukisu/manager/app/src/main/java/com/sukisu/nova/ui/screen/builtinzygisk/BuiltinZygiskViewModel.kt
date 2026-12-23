@@ -10,12 +10,18 @@ import com.sukisu.nova.ui.util.getInjectedZygiskModules
 import com.sukisu.nova.ui.util.getZygiskImplementationInfo
 import com.sukisu.nova.ui.util.setBuiltinZygiskConfig
 import com.sukisu.nova.ui.util.switchToZygisk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private val zygiskSwitchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 class BuiltinZygiskViewModel(
     private val moduleRepo: ModuleRepository = ModuleRepositoryImpl()
@@ -23,6 +29,7 @@ class BuiltinZygiskViewModel(
 
     private val _uiState = MutableStateFlow(BuiltinZygiskUiState())
     val uiState = _uiState.asStateFlow()
+    private var pendingSwitch: Deferred<Boolean>? = null
 
     fun load() {
         viewModelScope.launch {
@@ -49,30 +56,28 @@ class BuiltinZygiskViewModel(
         }
     }
 
-    /** Writes one option, then re-reads the file so the UI shows what ksud actually stored. */
+    /** Writes one option, then re-reads config and live status so the UI reflects ksud's state. */
     fun setOption(key: String, value: String, onFailure: () -> Unit) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) { setBuiltinZygiskConfig(key, value) }
             val config = withContext(Dispatchers.IO) { getBuiltinZygiskConfig() }
-            _uiState.update { it.copy(config = config) }
+            val status = withContext(Dispatchers.IO) { getBuiltinZygiskStatus() }
+            _uiState.update { it.copy(config = config, status = status) }
             if (!ok) onFailure()
         }
     }
 
-    /**
-     * Hands Zygisk to `target` and leaves the panel to the caller.
-     *
-     * The switch runs in the background: selecting a provider closes this dashboard and
-     * asks for a restart anyway, so waiting here would only keep a panel the user cannot
-     * use any more on screen.
-     */
     fun switchInBackground(target: String, onResult: (Boolean) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
+        if (pendingSwitch?.isActive == true) return
+        val deferred = zygiskSwitchScope.async {
             val ok = switchToZygisk(target)
-            // Toasts and Compose state belong to the main thread.
             withContext(Dispatchers.Main) { onResult(ok) }
+            ok
         }
+        pendingSwitch = deferred
     }
+
+    suspend fun awaitPendingSwitch(): Boolean = pendingSwitch?.await() ?: true
 
     /** Opens or closes the process rows of an injected module. */
     fun toggleInjectedModule(id: String) {

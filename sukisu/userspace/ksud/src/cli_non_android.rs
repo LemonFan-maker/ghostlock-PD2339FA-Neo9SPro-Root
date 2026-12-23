@@ -3,6 +3,8 @@ use clap::Parser;
 
 use crate::boot_patch::{BootPatchArgs, BootRestoreArgs};
 use crate::lkm_image::BootPatchV2Args;
+#[cfg(unix)]
+use crate::mkbootfs::MkbootfsArgs;
 use crate::{apk_sign, defs};
 
 /// KernelSU cli for non-android
@@ -26,6 +28,10 @@ enum Commands {
     /// Always operates on a boot image; never selects init_boot or vendor_boot.
     BootPatchV2(BootPatchV2Args),
 
+    /// Pack directories into a newc cpio archive for Android boot ramdisks
+    #[cfg(unix)]
+    Mkbootfs(MkbootfsArgs),
+
     /// Get apk size and hash
     GetSign {
         /// apk path
@@ -38,6 +44,14 @@ enum Commands {
 
 pub fn run() -> Result<()> {
     env_logger::init();
+
+    #[cfg(unix)]
+    {
+        let arg0 = std::env::args().next().unwrap_or_default();
+        if arg0 == "mkbootfs" || arg0.ends_with("/mkbootfs") {
+            return crate::mkbootfs::run_standalone();
+        }
+    }
 
     let cli = Args::parse();
 
@@ -55,6 +69,9 @@ pub fn run() -> Result<()> {
         Commands::BootRestore(boot_restore) => crate::boot_patch::restore(boot_restore),
 
         Commands::BootPatchV2(patch) => crate::lkm_image::patch_boot(&patch),
+
+        #[cfg(unix)]
+        Commands::Mkbootfs(args) => crate::mkbootfs::run(&args),
 
         Commands::SupportedKmis => {
             let kmi = crate::assets::list_supported_kmi();

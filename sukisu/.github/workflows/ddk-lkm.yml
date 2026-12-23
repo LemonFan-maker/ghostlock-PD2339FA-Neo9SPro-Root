@@ -1,5 +1,8 @@
 name: Build KernelSU Kernel Module
 
+# Self-hosted runner variant: the DDK image is pulled once and reused locally,
+# checkout and artifact transport use plain scripts. Artifacts land in
+# ${CI_ARTIFACT_ROOT} on the runner host instead of the GitHub artifact service.
 on:
   workflow_call:
     inputs:
@@ -10,7 +13,7 @@ on:
       ddk_release:
         description: 'DDK release version'
         required: false
-        default: '20260828'
+        default: ''
         type: string
       package_name:
         description: 'package name of manager'
@@ -43,157 +46,199 @@ jobs:
     name: Build kernelsu.ko for ${{ inputs.kmi }}
     runs-on: ubuntu-latest
     container:
-      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release }}
+      # android17-6.18 is split per KMI generation (kg5: 6.18.32 up to 6.18.64,
+      # kg6: 6.18.65+) and needs the 20261202 images rebuilt with clang-r596125;
+      # the other KMIs keep the 20260828 image they were validated on.
+      image: ghcr.io/ylarod/ddk-min:${{ inputs.kmi }}-${{ inputs.ddk_release || (startsWith(inputs.kmi, 'android17-6.18') && '20261202') || '20260828' }}
       options: --privileged
+    env:
+      KMI: ${{ inputs.kmi }}
+      PACKAGE_NAME: ${{ inputs.package_name }}
+      EXPECTED_SIZE: ${{ inputs.expected_size }}
+      EXPECTED_HASH: ${{ inputs.expected_hash }}
+      KSU_VERSION_CODE: ${{ inputs.version_code }}
+      RELEASE_BUILD: ${{ inputs.release_build }}
+      # Artifacts travel through Codeberg; without a token they stay on /ci only.
+      CODEBERG_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+      CODEBERG_ARTIFACT_REPO: ${{ vars.CODEBERG_ARTIFACT_REPO || 'zako_nya/SukiSU-CI' }}
+      CODEBERG_ARTIFACT_TOKEN: ${{ secrets.CODEBERG_ARTIFACT_TOKEN || secrets.CODEBERG_TOKEN }}
 
     steps:
-    - name: Checkout source code
-      uses: actions/checkout@v6
+      - name: Checkout
+        env:
+          TOKEN: ${{ secrets.CHECKOUT_TOKEN || vars.CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+        run: /ci/tools/bin/ci-checkout
 
-    - name: Build kernelsu.ko
-      env:
-        PACKAGE_NAME: ${{ inputs.package_name }}
-        EXPECTED_SIZE: ${{ inputs.expected_size }}
-        EXPECTED_HASH: ${{ inputs.expected_hash }}
-        KSU_VERSION_CODE: ${{ inputs.version_code }}
-        RELEASE_BUILD: ${{ inputs.release_build }}
-      run: |
-        git config --global --add safe.directory /__w/SukiSU-Nova/SukiSU-Nova
-        cd kernel
+      - name: Pick make parallelism
+        run: |
+          set -eux
+          . .github/scripts/ci/parallel.sh
+          jobs=$(ci_parallel_acquire 4 "${GITHUB_RUN_ID}-${KMI}")
+          echo "MAKEFLAGS=-j$jobs" >> "$GITHUB_ENV"
+          echo "make -j$jobs, slots in use: $(find /ci/slots -type f | wc -l)"
 
-        echo "=== Building kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
+      - name: Build kernelsu.ko
+        run: |
+          set -eux
+          cd kernel
 
-        EXTRA_ARGS=""
-        if [ -n "$PACKAGE_NAME" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
-        fi
-        if [ -n "$EXPECTED_SIZE" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
-        fi
-        if [ -n "$EXPECTED_HASH" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_HASH=$EXPECTED_HASH"
-        fi
-        if [ -n "$KSU_VERSION_CODE" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_VERSION=$KSU_VERSION_CODE"
-        fi
-        if [ "$RELEASE_BUILD" = "true" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_BUILD_REF=release"
-        fi
-        if [ "${{ github.event_name }}" = "pull_request" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_IS_PR_BUILD=1"
-        fi
-        CONFIG_KSU=m CONFIG_KPM=y CC=clang make $EXTRA_ARGS
-        
-        echo "=== Build completed ==="
+          echo "=== Building kernelsu.ko for KMI: ${KMI} ==="
 
-        # Create output directory in GitHub workspace
-        OUT_DIR=/github/workspace/out/aarch64
-        mkdir -p $OUT_DIR
+          set -- CONFIG_KSU=m CONFIG_KPM=y CC=clang
+          if [ -n "$PACKAGE_NAME" ]; then
+            set -- "$@" "KSU_PACKAGE_NAME=$PACKAGE_NAME"
+          fi
+          if [ -n "$EXPECTED_SIZE" ]; then
+            set -- "$@" "KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
+          fi
+          if [ -n "$EXPECTED_HASH" ]; then
+            set -- "$@" "KSU_EXPECTED_HASH=$EXPECTED_HASH"
+          fi
+          if [ -n "$KSU_VERSION_CODE" ]; then
+            set -- "$@" "KSU_VERSION=$KSU_VERSION_CODE"
+          fi
+          if [ "$RELEASE_BUILD" = "true" ]; then
+            set -- "$@" "KSU_BUILD_REF=release"
+          else
+            # The checkout is detached; tell Kbuild which ref this run is for.
+            build_ref="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
+            if [ -n "$build_ref" ] && [ "$build_ref" != HEAD ]; then
+              set -- "$@" "KSU_BUILD_REF=$build_ref"
+            fi
+          fi
+          if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+            set -- "$@" "KSU_IS_PR_BUILD=1"
+          fi
+          make "$@"
 
-        # Copy with KMI-specific naming
-        OUTPUT_NAME="${{ inputs.kmi }}_kernelsu.ko"
-        cp kernelsu.ko "$OUT_DIR/$OUTPUT_NAME"
-        
-        echo "Copied to: $OUT_DIR/$OUTPUT_NAME"
-        ls -la "$OUT_DIR/$OUTPUT_NAME"
-        echo "Size: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
-        llvm-strip -d "$OUT_DIR/$OUTPUT_NAME"
-        echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
+          echo "=== Build completed ==="
 
-    - name: Upload kernelsu.ko artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: aarch64-${{ inputs.kmi }}-lkm
-        path: /github/workspace/out/aarch64/${{ inputs.kmi }}_kernelsu.ko
+          OUT_DIR="${GITHUB_WORKSPACE}/out/aarch64"
+          mkdir -p "$OUT_DIR"
 
-    - name: Build kernelsu.ko for x64
-      env:
-        PACKAGE_NAME: ${{ inputs.package_name }}
-        EXPECTED_SIZE: ${{ inputs.expected_size }}
-        EXPECTED_HASH: ${{ inputs.expected_hash }}
-        KSU_VERSION_CODE: ${{ inputs.version_code }}
-        RELEASE_BUILD: ${{ inputs.release_build }}
-      run: |
-        cd kernel
-        make clean
+          # Copy with KMI-specific naming
+          cp kernelsu.ko "${OUT_DIR}/${KMI}_kernelsu.ko"
 
-        echo "=== Preparing KDIR for x64 ==="
+          echo "Copied to: ${OUT_DIR}/${KMI}_kernelsu.ko"
+          ls -la "${OUT_DIR}/${KMI}_kernelsu.ko"
+          echo "Size: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
+          llvm-strip -d "${OUT_DIR}/${KMI}_kernelsu.ko"
+          echo "Size after stripping: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
+          cp "${OUT_DIR}/${KMI}_kernelsu.ko" "${GITHUB_WORKSPACE}/out/${KMI}_kernelsu.ko"
 
-        mkdir -p /opt/ddk/kdir-x64
-        unset ARCH
-        unset CROSS_COMPILE
-        export ARCH=x86_64
-        kmi=${{ inputs.kmi }}
-        pushd /opt/ddk/src/$kmi
-        export KDIR=/opt/ddk/kdir-x64/$kmi
+      - name: Upload kernelsu.ko artifact
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_artifact_put "aarch64-${KMI}-lkm" \
+            "${GITHUB_WORKSPACE}/out/aarch64/${KMI}_kernelsu.ko"
 
-        # ddk-min images contain the source tarball, whose modpost patch is
-        # not applied to the fresh x86 kdir.  Keep the patch idempotent so
-        # this also works when the image already contains one or more fixes.
-        MODPOST=scripts/mod/modpost.c
-        sed -i -E 's/^([[:space:]]*)check_exports\(mod\);/\1\/\/ check_exports(mod);/' "$MODPOST"
-        sed -i -E 's/^([[:space:]]*)s->module = exp->module;/\1\/\/ s->module = exp->module;/' "$MODPOST"
-        sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' "$MODPOST"
-        sed -i 's/__version_ext_names\\") =\\n/__version_ext_names\\") = \\"\\"\\n/' "$MODPOST"
+      - name: Build kernelsu.ko for x64
+        run: |
+          set -eux
+          cd kernel
+          make clean
 
-        make O=$KDIR gki_defconfig
-        scripts/config --file $KDIR/.config -d LTO_CLANG -e LTO_NONE -d LTO_CLANG_THIN -d LTO_CLANG_FULL -d THINLTO
-        if [ "$kmi" == "android16-6.12" ] || [ "$kmi" == "android17-6.18" ]; then
-            scripts/config --file $KDIR/.config -e CONFIG_CFI_ICALL_NORMALIZE_INTEGERS
-        fi
-        make O=$KDIR modules_prepare
-        # Generate SELinux headers through Kbuild in this x86 output tree.
-        make O=$KDIR security/selinux/built-in.a
-        popd
-        
-        echo "=== Building x64 kernelsu.ko for KMI: ${{ inputs.kmi }} ==="
+          echo "=== Preparing KDIR for x64 ==="
 
-        EXTRA_ARGS=""
-        if [ -n "$PACKAGE_NAME" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_PACKAGE_NAME=$PACKAGE_NAME"
-        fi
-        if [ -n "$EXPECTED_SIZE" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
-        fi
-        if [ -n "$EXPECTED_HASH" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_EXPECTED_HASH=$EXPECTED_HASH"
-        fi
-        if [ -n "$KSU_VERSION_CODE" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_VERSION=$KSU_VERSION_CODE"
-        fi
-        if [ "$RELEASE_BUILD" = "true" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_BUILD_REF=release"
-        fi
-        if [ "${{ github.event_name }}" = "pull_request" ]; then
-          EXTRA_ARGS="$EXTRA_ARGS KSU_IS_PR_BUILD=1"
-        fi
-        
-        MDIR=$(realpath .)
+          mkdir -p /opt/ddk/kdir-x64
+          unset ARCH
+          unset CROSS_COMPILE
+          export ARCH=x86_64
+          kmi="$KMI"
+          # Generation-split KMIs (e.g. android17-6.18-kg6) select the ddk image;
+          # inside it the source tree is named after the plain KMI.
+          kmi=${kmi%-kg*}
+          pushd "/opt/ddk/src/${kmi}"
+          export KDIR="/opt/ddk/kdir-x64/${kmi}"
 
-        if [ "$kmi" == "android17-6.18" ]; then
-          make -C $KDIR M=$MDIR MO=$MDIR compile_commands.json modules CONFIG_KSU=m CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y $EXTRA_ARGS
-        else
-          make -C $KDIR M=$MDIR src=$MDIR compile_commands.json modules CONFIG_KSU=m CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y $EXTRA_ARGS
-        fi
-        
-        echo "=== Build completed ==="
+          # ddk-min images contain the source tarball, whose modpost patch is
+          # not applied to the fresh x86 kdir.  Keep the patch idempotent so
+          # this also works when the image already contains one or more fixes.
+          MODPOST=scripts/mod/modpost.c
+          sed -i -E 's/^([[:space:]]*)check_exports\(mod\);/\1\/\/ check_exports(mod);/' "$MODPOST"
+          sed -i -E 's/^([[:space:]]*)s->module = exp->module;/\1\/\/ s->module = exp->module;/' "$MODPOST"
+          sed -i 's/^static void check_exports(/static void __attribute__((unused)) check_exports(/' "$MODPOST"
+          sed -i 's/__version_ext_names\\") =\\n/__version_ext_names\\") = \\"\\"\\n/' "$MODPOST"
 
-        # Create output directory in GitHub workspace
-        OUT_DIR=/github/workspace/out/x86_64
-        mkdir -p $OUT_DIR
+          make O="$KDIR" gki_defconfig
+          scripts/config --file "$KDIR/.config" -d LTO_CLANG -e LTO_NONE \
+            -d LTO_CLANG_THIN -d LTO_CLANG_FULL -d THINLTO
+          if [ "$kmi" = "android16-6.12" ] || [ "$kmi" = "android17-6.18" ]; then
+            scripts/config --file "$KDIR/.config" -e CONFIG_CFI_ICALL_NORMALIZE_INTEGERS
+          fi
+          make O="$KDIR" modules_prepare
+          # Generate SELinux headers through Kbuild in this x86 output tree.
+          make O="$KDIR" security/selinux/built-in.a
+          popd
 
-        # Copy with KMI-specific naming
-        OUTPUT_NAME="${{ inputs.kmi }}_kernelsu.ko"
-        cp kernelsu.ko "$OUT_DIR/$OUTPUT_NAME"
-        
-        echo "Copied to: $OUT_DIR/$OUTPUT_NAME"
-        ls -la "$OUT_DIR/$OUTPUT_NAME"
-        echo "Size: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
-        llvm-strip -d "$OUT_DIR/$OUTPUT_NAME"
-        echo "Size after stripping: $(du -h "$OUT_DIR/$OUTPUT_NAME" | cut -f1)"
-        
-    - name: Upload x64 kernelsu.ko artifact
-      uses: actions/upload-artifact@v7
-      with:
-        name: x86_64-${{ inputs.kmi }}-lkm
-        path: /github/workspace/out/x86_64/${{ inputs.kmi }}_kernelsu.ko
+          echo "=== Building x64 kernelsu.ko for KMI: ${KMI} ==="
+
+          set -- CONFIG_KSU=m CONFIG_KSU_X86_PATCH_SYSCALL_DISPATCHER=y
+          if [ -n "$PACKAGE_NAME" ]; then
+            set -- "$@" "KSU_PACKAGE_NAME=$PACKAGE_NAME"
+          fi
+          if [ -n "$EXPECTED_SIZE" ]; then
+            set -- "$@" "KSU_EXPECTED_SIZE=$EXPECTED_SIZE"
+          fi
+          if [ -n "$EXPECTED_HASH" ]; then
+            set -- "$@" "KSU_EXPECTED_HASH=$EXPECTED_HASH"
+          fi
+          if [ -n "$KSU_VERSION_CODE" ]; then
+            set -- "$@" "KSU_VERSION=$KSU_VERSION_CODE"
+          fi
+          if [ "$RELEASE_BUILD" = "true" ]; then
+            set -- "$@" "KSU_BUILD_REF=release"
+          else
+            # The checkout is detached; tell Kbuild which ref this run is for.
+            build_ref="${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}"
+            if [ -n "$build_ref" ] && [ "$build_ref" != HEAD ]; then
+              set -- "$@" "KSU_BUILD_REF=$build_ref"
+            fi
+          fi
+          if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+            set -- "$@" "KSU_IS_PR_BUILD=1"
+          fi
+
+          MDIR="$(realpath .)"
+
+          if [ "$kmi" = "android17-6.18" ]; then
+            make -C "$KDIR" M="$MDIR" MO="$MDIR" compile_commands.json modules "$@"
+          else
+            make -C "$KDIR" M="$MDIR" src="$MDIR" compile_commands.json modules "$@"
+          fi
+
+          echo "=== Build completed ==="
+
+          OUT_DIR="${GITHUB_WORKSPACE}/out/x86_64"
+          mkdir -p "$OUT_DIR"
+
+          cp kernelsu.ko "${OUT_DIR}/${KMI}_kernelsu.ko"
+
+          echo "Copied to: ${OUT_DIR}/${KMI}_kernelsu.ko"
+          ls -la "${OUT_DIR}/${KMI}_kernelsu.ko"
+          echo "Size: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
+          llvm-strip -d "${OUT_DIR}/${KMI}_kernelsu.ko"
+          echo "Size after stripping: $(du -h "${OUT_DIR}/${KMI}_kernelsu.ko" | cut -f1)"
+
+      - name: Upload x64 kernelsu.ko artifact
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_artifact_put "x86_64-${KMI}-lkm" \
+            "${GITHUB_WORKSPACE}/out/x86_64/${KMI}_kernelsu.ko"
+
+      # The job summary links straight at the Codeberg release ci_artifact_put
+      # wrote; nothing is copied back to Forgejo.
+
+      - name: Write the job summary
+        run: |
+          set -eux
+          . "${GITHUB_WORKSPACE}/.github/scripts/ci/common.sh"
+          ci_summary_artifacts "aarch64-${KMI}-lkm" "x86_64-${KMI}-lkm"
+      - name: Release the parallelism slot
+        if: always()
+        run: |
+          set -eux
+          . .github/scripts/ci/parallel.sh
+          ci_parallel_release "${GITHUB_RUN_ID}-${KMI}"

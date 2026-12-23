@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -69,13 +71,16 @@ import com.sukisu.nova.ui.component.SearchStatus
 import com.sukisu.nova.ui.theme.LocalBackgroundImagePath
 import com.sukisu.nova.ui.theme.LocalCardBackgroundAlpha
 import com.sukisu.nova.ui.theme.backgroundAwareColor
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.Search
-import top.yukonga.miuix.kmp.icon.basic.SearchCleanup
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+
+internal val LocalSearchTopPadding = compositionLocalOf<() -> Dp> { { 0.dp } }
 
 
 internal fun Modifier.deferredTopPadding(top: () -> Dp): Modifier = layout { measurable, constraints ->
@@ -158,25 +163,18 @@ fun SearchStatus.SearchPager(
                 } else Modifier
             )
     ) {
+        // The full-screen scrim above already covers the page (opaque without a custom
+        // background, translucent over a wallpaper). Painting the row and the field slot again
+        // would stack the same surface colour and turn the header into a dark rectangle.
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(top = topPadding)
-                .then(
-                    if (!searchStatus.isCollapsed()) {
-                        if (hasBackgroundImage) Modifier.background(surfaceColor.copy(alpha = cardAlpha))
-                        else Modifier.background(surfaceColor)
-                    } else Modifier
-                ),
+                .padding(top = topPadding),
             horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!searchStatus.isCollapsed()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .background(if (hasBackgroundImage) surfaceColor.copy(alpha = cardAlpha) else surfaceColor)
-                ) {
+                Box(modifier = Modifier.weight(1f)) {
                     expandBar(searchStatus, onSearchStatusChange, searchBarTopPadding)
                 }
             }
@@ -198,7 +196,6 @@ fun SearchStatus.SearchPager(
                         ) {
                             onSearchStatusChange(
                                 searchStatus.copy(
-                                    searchText = "",
                                     current = SearchStatus.Status.COLLAPSING
                                 )
                             )
@@ -212,7 +209,6 @@ fun SearchStatus.SearchPager(
                         onBackCompleted = {
                             onSearchStatusChange(
                                 searchStatus.copy(
-                                    searchText = "",
                                     current = SearchStatus.Status.COLLAPSING
                                 )
                             )
@@ -239,6 +235,12 @@ fun SearchStatus.SearchPager(
     }
 }
 
+/**
+ * Keeps the legacy `BasicTextField(value = TextFieldValue, …)` overload on purpose: the search
+ * field needs `decorationBox` (inline leading icon / clear button) together with selection-aware
+ * text updates, and the state-based overload has no `decorationBox` slot.
+ */
+@Suppress("DEPRECATION")
 @Composable
 fun SearchBar(
     searchStatus: SearchStatus,
@@ -273,7 +275,10 @@ fun SearchBar(
             .padding(horizontal = 12.dp)
             .padding(top = searchBarTopPadding, bottom = 6.dp)
             .heightIn(min = 45.dp)
-            .background(backgroundAwareColor(colorScheme.surfaceContainerHigh), CircleShape)
+            .background(
+                color = backgroundAwareColor(colorScheme.surfaceContainerHigh),
+                shape = CircleShape,
+            )
             .focusRequester(focusRequester),
         decorationBox = { innerTextField ->
             Row(
@@ -281,7 +286,7 @@ fun SearchBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Basic.Search,
+                    imageVector = MiuixIcons.Symbol.Search.toImageVector(),
                     contentDescription = "search",
                     modifier = Modifier
                         .size(44.dp)
@@ -297,7 +302,7 @@ fun SearchBar(
                     exit = fadeOut() + scaleOut(),
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.Basic.SearchCleanup,
+                        imageVector = MiuixIcons.Symbol.Close1.toImageVector(),
                         tint = colorScheme.onSurface,
                         contentDescription = "Clean",
                         modifier = Modifier
@@ -328,13 +333,17 @@ fun SearchBarFake(
     label: String,
     searchBarTopPadding: Dp = 12.dp,
 ) {
+    val outerModifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp)
+        .padding(top = searchBarTopPadding, bottom = 6.dp)
     InputField(
         query = "",
         onQueryChange = { },
         label = label,
         leadingIcon = {
             Icon(
-                imageVector = MiuixIcons.Basic.Search,
+                imageVector = MiuixIcons.Symbol.Search.toImageVector(),
                 contentDescription = "Clean",
                 modifier = Modifier
                     .size(44.dp)
@@ -342,10 +351,7 @@ fun SearchBarFake(
                 tint = colorScheme.onSurfaceContainerHigh,
             )
         },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .padding(top = searchBarTopPadding, bottom = 6.dp),
+        modifier = outerModifier,
         color = backgroundAwareColor(colorScheme.surfaceContainerHigh),
         onSearch = { },
         enabled = false,
