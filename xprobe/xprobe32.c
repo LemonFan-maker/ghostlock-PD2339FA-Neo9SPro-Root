@@ -1290,6 +1290,8 @@ static int zone_pcp_count(int cpu, int *high) {
 struct pcp_ballast {
   unsigned char *anon;
   size_t anon_pages, anon_touched;
+  unsigned char *x6_reset;
+  size_t x6_reset_pages, x6_reset_touched;
   unsigned char *reset_map;
   size_t reset_pages, reset_touched;
   int pipes[PCP_MAX_PIPES][2];
@@ -1357,6 +1359,10 @@ static struct pcp_ballast *pcp_ballast_init(void) {
   b->anon = pcp_map_anon(b->anon_pages);
   if (!b->anon)
     b->anon_pages = 0;
+  b->x6_reset_pages = 512;
+  b->x6_reset = pcp_map_anon(b->x6_reset_pages);
+  if (!b->x6_reset)
+    b->x6_reset_pages = 0;
   b->reset_pages = PCP_RESET_PAGES;
   b->reset_map = pcp_map_anon(b->reset_pages);
   if (!b->reset_map)
@@ -1398,10 +1404,22 @@ static size_t pcp_ballast_anon_touch(struct pcp_ballast *b, size_t want) {
 static void pcp_x6_reset(struct pcp_ballast *b, int cpu, const char *tag) {
   int hi = -1, hi2 = -1;
   int c0 = zone_pcp_count(cpu, &hi);
-  size_t got = b ? pcp_ballast_anon_touch(b, 32) : 0;
+  size_t got = 0;
+  if (b && b->x6_reset && b->x6_reset_touched < b->x6_reset_pages) {
+    volatile unsigned char *p = (volatile unsigned char *)b->x6_reset;
+    size_t end = b->x6_reset_touched + 32;
+    size_t i;
+    if (end > b->x6_reset_pages)
+      end = b->x6_reset_pages;
+    for (i = b->x6_reset_touched; i < end; i++)
+      p[i * 4096] = (unsigned char)(i + 1);
+    got = end - b->x6_reset_touched;
+    b->x6_reset_touched = end;
+  }
   int c1 = zone_pcp_count(cpu, &hi2);
   printf("[x6] pcp-reset %s before=%d after=%d high=%d touched=%zu/%zu\n",
-         tag, c0, c1, hi2, got, b ? b->anon_touched : 0);
+         tag, c0, c1, hi2, got,
+         b ? b->x6_reset_touched : 0);
 }
 
 static size_t pcp_ballast_pipe_add(struct pcp_ballast *b, int max_new_pipes) {
@@ -2128,6 +2146,14 @@ static int do_r3(int ntrig, int nch, int ndgram) {
                     gprev = prev;
                     gnext = v[1];
                     gcall = v[0];
+                    break;
+                  }
+                  if (v[1] == 0 || (v[1] >> 48) != 0xffffULL) {
+                    printf("[x6] nl invalid next=%#llx at node=%#llx; "
+                           "treating guard as absent\n",
+                           (unsigned long long)v[1],
+                           (unsigned long long)node);
+                    rc = 1;
                     break;
                   }
                   prev = node;
