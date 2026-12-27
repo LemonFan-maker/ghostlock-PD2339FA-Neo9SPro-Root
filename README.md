@@ -21,8 +21,8 @@
 
 推送 `v3` 分支（或 `workflow_dispatch`）会触发 `.github/workflows/apk.yml`，产出两个 APK artifact：
 
-1. `oneclick-apk`：CI 用 NDK r30 从 `xprobe/xprobe32.c` 编译 `xprobe32`；用 `ksu/bake_base_ko.sh` 从 `ksu/kernelsu-6172-raw.ko` + `ksu/kallsyms_6172.txt` 生成基础 `kernelsu-base-6172.ko`（base runtime `_text = 0xffffffdbb6a00000`，slide `0x1baea00000`，md5 `a97a93642a8483556aade5cad6a8d6f9`），再打包进 APK。
-2. `manager-apk`：CI 编译 `libksud.so` 并构建 `sukisu/manager`（`managerVersionCode=35200`，`managerVersionName=v3.0.0`），对应 KernelSU manager UAPI 7。
+1. `oneclick-apk`：CI 用 NDK r30 从 `xprobe/xprobe32.c` 编译 `xprobe32`；用 `ksu/bake_base_ko.sh` 从 `ksu/kernelsu-6172-raw.ko` + `ksu/kallsyms_6172.txt` 生成基础 `kernelsu-base-6172.ko`（base runtime `_text = 0xffffffdbb6a00000`，slide `0x1baea00000`，md5 `0ac72f697ede651048872155f2431db5`），再打包进 APK。
+2. `manager-apk`：CI 编译 `libksud.so` 并构建 `sukisu/manager`（`managerVersionCode=35201`，`managerVersionName=v3.0.1`），对应 KernelSU manager UAPI 7。
 
 两个 APK 均使用仓库 secret `ANDROID_DEBUG_KEYSTORE_B64` 的调试签名；CI 会校验 APK 证书 SHA-256 必须等于 `9e4c8b5595b8339c528e632600b08a8b26ff69bce6ab61fbdf28b2fff3dfbb60`（与 ko 内烘焙的 `KSU_EXPECTED_HASH` 一致）。该 secret 缺失时 CI 直接失败，不在仓库保存签名材料。
 
@@ -32,7 +32,7 @@ Tag 推送（`v*`）会把两个 APK 上传到对应 GitHub Release。
 
 前置：设备已安装并运行 Shizuku，已通过 adb 授权 shell。
 
-1. 安装 CI 产出的 `manager-apk`（若已安装旧的 `com.sukisu.nova`，用 `adb install -r` 覆盖；本版本 `versionCode=35200`）。
+1. 安装 CI 产出的 `manager-apk`（若已安装旧的 `com.sukisu.nova`，用 `adb install -r` 覆盖；本版本 `versionCode=35201`）。
 2. 安装 CI 产出的 `oneclick-apk`（`com.pd2339.oneclick`）。
 3. 打开 **PD2339 OneClick**：
    - 状态显示“Shizuku 已授权，可以开始一键提权”后点击 **一键提权 + 加载 KernelSU**（若未授权先点“请求 Shizuku 权限”并在弹窗允许）。
@@ -47,7 +47,7 @@ Tag 推送（`v*`）会把两个 APK 上传到对应 GitHub Release。
 # 1) 生成基础 ko（需要 python3 + pyelftools）
 ./ksu/bake_base_ko.sh
 md5sum oneclick/app/src/main/assets/kernelsu-base-6172.ko
-# 期望 a97a93642a8483556aade5cad6a8d6f9
+# 期望 0ac72f697ede651048872155f2431db5
 
 # 2) 编译 xprobe32（NDK r30）
 CLANG=$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android31-clang
@@ -66,7 +66,7 @@ cargo build --target aarch64-linux-android --release --manifest-path ./userspace
 mkdir -p manager/app/src/main/jniLibs/arm64-v8a
 cp target/aarch64-linux-android/release/ksud manager/app/src/main/jniLibs/arm64-v8a/libksud.so
 cd manager && ./gradlew --no-daemon assembleDebug \
-  -PmanagerVersionCode=35200 -PmanagerVersionName=v3.0.0
+  -PmanagerVersionCode=35201 -PmanagerVersionName=v3.0.1
 ```
 
 ## 备注
